@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /indices
+Disallow: /backtests
+Disallow: /settings
+Disallow: /admin
+Disallow: /embed/
+Disallow: /invite/
+Disallow: /follow/
+
+Sitemap: https://www.indexmaker.ai/sitemap.xml

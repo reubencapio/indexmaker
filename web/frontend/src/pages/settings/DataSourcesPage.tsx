@@ -122,7 +122,7 @@ export function DataSourcesPage() {
                     <div>
                       <p className="font-medium">{source.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        {source.securities_count} securities • {source.source_type.replace('_', ' ')}
+                        {source.securities_count} securities • {source.source_type.replace(/_/g, ' ')}
                       </p>
                     </div>
                   </div>
@@ -146,7 +146,7 @@ export function DataSourcesPage() {
                     <div>
                       <h2 className="text-xl font-semibold">{selectedSourceDetails.name}</h2>
                       <p className="text-sm text-muted-foreground">
-                        {selectedSourceDetails.description || selectedSourceDetails.source_type.replace('_', ' ')}
+                        {selectedSourceDetails.description || selectedSourceDetails.source_type.replace(/_/g, ' ')}
                       </p>
                     </div>
                   </div>
@@ -226,7 +226,7 @@ export function DataSourcesPage() {
                   <div className="bg-muted/50 rounded-lg p-4">
                     <p className="text-sm text-muted-foreground">Type</p>
                     <p className="font-medium capitalize">
-                      {selectedSourceDetails.source_type?.replace('_', ' ')}
+                      {selectedSourceDetails.source_type?.replace(/_/g, ' ')}
                     </p>
                   </div>
                   <div className="bg-muted/50 rounded-lg p-4">
@@ -457,7 +457,7 @@ function CreateDataSourceDialog({
   ]
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto py-8">
+    <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto py-8">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl mx-4">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-xl font-semibold">
@@ -926,7 +926,7 @@ function AddSecuritiesDialog({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto py-8">
+    <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto py-8">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl mx-4">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-xl font-semibold">Add Securities</h2>

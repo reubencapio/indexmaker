@@ -192,7 +192,7 @@ export function MarketDataProviderSettings() {
                           key={feature}
                           className="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs rounded-full"
                         >
-                          {feature.replace('_', ' ')}
+                          {feature.replace(/_/g, ' ')}
                         </span>
                       ))}
                     </div>

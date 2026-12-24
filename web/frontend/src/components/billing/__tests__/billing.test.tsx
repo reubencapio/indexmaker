@@ -62,7 +62,7 @@ describe('PlanCards', () => {
 
   it('sends signed-out visitors to registration rather than checkout', () => {
     renderCards()
-    expect(screen.getByRole('link', { name: 'Get started' })).toHaveAttribute('href', '/register?plan=pro')
+    expect(screen.getByRole('link', { name: 'Get Pro' })).toHaveAttribute('href', '/register?plan=pro&interval=year')
   })
 
   it('offers subscription management instead of a second purchase to Pro users', () => {

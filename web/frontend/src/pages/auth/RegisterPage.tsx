@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { parseTickers } from '@/lib/basket'
 import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/ui/button'
 import { LineChart } from 'lucide-react'
@@ -11,6 +12,9 @@ export function RegisterPage() {
   const { register, isLoading, error, clearError } = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const wantsPro = searchParams.get('plan') === 'pro'
+  const basket = parseTickers(new URLSearchParams(searchParams.get('redirect')?.split('?')[1]).get('tickers') ?? '')
+  const interval = searchParams.get('interval') === 'month' ? 'month' : 'year'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -20,7 +24,7 @@ export function RegisterPage() {
       const redirect = searchParams.get('redirect')
       // Only in-app paths: a redirect parameter must never send someone off-site.
       const next = redirect && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : null
-      navigate(next ?? (searchParams.get('plan') === 'pro' ? '/pricing' : '/dashboard'))
+      navigate(next ?? (wantsPro ? `/pricing?interval=${interval}` : '/indices/new'))
     } catch (err) {
       // Error is handled in the store
     }
@@ -37,7 +41,13 @@ export function RegisterPage() {
 
       <div className="text-center lg:text-left">
         <h1 className="text-2xl font-bold">Create your account</h1>
-        <p className="text-muted-foreground">Start building custom indices in minutes</p>
+        <p className="text-muted-foreground">
+          {basket.length
+            ? `Your index of ${basket.slice(0, 3).join(', ')}${basket.length > 3 ? ` and ${basket.length - 3} more` : ''} is ready to save. Free, no card needed.`
+            : wantsPro
+              ? "Next, you'll choose your plan and pay."
+              : 'Free, with no card needed.'}
+        </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -52,10 +62,11 @@ export function RegisterPage() {
 
         <div className="space-y-2">
           <label htmlFor="fullName" className="text-sm font-medium">
-            Full Name
+            Full name <span className="font-normal text-muted-foreground">(optional)</span>
           </label>
           <input
             id="fullName"
+            autoComplete="name"
             type="text"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
@@ -70,6 +81,7 @@ export function RegisterPage() {
           </label>
           <input
             id="email"
+            autoComplete="email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -85,6 +97,7 @@ export function RegisterPage() {
           </label>
           <input
             id="password"
+            autoComplete="new-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

@@ -6,7 +6,9 @@ import { Bell, CheckCircle2, LineChart as LineChartIcon, Loader2, Lock } from 'l
 import type { AxiosError } from 'axios'
 import { Button } from '@/components/ui/button'
 import { getErrorMessage, publicApi, type PublicIndexView } from '@/lib/api'
+import { builderPath } from '@/lib/basket'
 import { cn, formatDate, formatPercent } from '@/lib/utils'
+import { useAuthStore } from '@/store/authStore'
 
 const GRID_LIGHT = '#e1e0d9'
 const GRID_DARK = '#2c2c2a'
@@ -98,6 +100,7 @@ function FollowBox({ slug, title, followers }: { slug: string; title: string; fo
  */
 export function PublicIndexPage({ embed = false }: { embed?: boolean }) {
   const { slug, token } = useParams<{ slug?: string; token?: string }>()
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const [password, setPassword] = useState<string>()
   const [passwordInput, setPasswordInput] = useState('')
 
@@ -169,6 +172,11 @@ export function PublicIndexPage({ embed = false }: { embed?: boolean }) {
   const accent = data.primary_color || '#2a78d6'
   const grid = dark ? GRID_DARK : GRID_LIGHT
   const components = data.components ? [...data.components].sort((a, b) => b.weight - a.weight) : null
+
+  // Opens the builder with these companies. Only when the owner shows them.
+  const ownVersion = components?.length
+    ? builderPath(components.slice(0, 50).map((c) => c.ticker), `My ${data.title}`)
+    : null
 
   return (
     <div
@@ -265,6 +273,22 @@ export function PublicIndexPage({ embed = false }: { embed?: boolean }) {
             page cannot be followed. */}
         {!embed && slug && !password && (
           <FollowBox slug={slug} title={data.title} followers={data.follower_count ?? 0} />
+        )}
+
+        {!embed && data.show_branding && ownVersion && (
+          <div className="mt-6 flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-semibold">Think you can improve it?</h2>
+              <p className="text-sm text-muted-foreground">
+                Start from these companies, change the mix and backtest it. Free, no card needed.
+              </p>
+            </div>
+            <Button asChild className="sm:w-auto">
+              <Link to={isAuthenticated ? ownVersion : `/register?redirect=${encodeURIComponent(ownVersion)}`}>
+                Make your own version
+              </Link>
+            </Button>
+          </div>
         )}
 
         <footer className="mt-6 space-y-3 text-xs text-muted-foreground">

@@ -58,6 +58,26 @@ describe('ReproduceCard', () => {
     vi.clearAllMocks()
   })
 
+  it('names what the AI check left out, and why', () => {
+    const removed = { 'NA9.DE': { name: 'Nagarro SE', reason: 'An IT services company.' } }
+    renderCard({ buildInfo: { ...buildInfo, theme_review: { removed } } })
+    expect(screen.getByText('Nagarro SE (NA9.DE)')).toBeInTheDocument()
+    expect(screen.getByText(/An IT services company/)).toBeInTheDocument()
+  })
+
+  it('says when the check could not run and when the maximum weight was relaxed', () => {
+    renderCard({
+      buildInfo: { ...buildInfo, theme_review: { failed: true, removed: {} }, relaxed_max_weight: 1 / 3 },
+    })
+    expect(screen.getByText(/could not run/)).toBeInTheDocument()
+    expect(screen.getByText(/33\.3%/)).toBeInTheDocument()
+  })
+
+  it('asks for a version of the tool that can run the files', () => {
+    renderCard()
+    expect(screen.getByText(/indexforge>=0\.4\.0/)).toBeInTheDocument()
+  })
+
   it('shows when, from what data and from how many companies the index was built', () => {
     renderCard()
     expect(screen.getByText('2026-10-11')).toBeInTheDocument()

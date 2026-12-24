@@ -348,7 +348,7 @@ export function SelectionBuilder({ config, onChange }: SelectionBuilderProps) {
 
       {/* Factor Selection Modal */}
       {showFactorModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
             <div className="p-6 border-b">
               <div className="flex items-center justify-between">

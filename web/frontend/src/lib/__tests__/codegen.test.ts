@@ -12,9 +12,13 @@
  * does not exist.
  */
 import { describe, it, expect } from 'vitest'
-import { indexTemplates } from '../../data/templates'
+import { indexTemplates as offeredTemplates } from '../../data/templates'
+import { multiFactorTemplates } from './multiFactorTemplates'
 import { generatePythonCode, pythonNumber, FACTOR_MAP } from '../codegen'
+import { toBuildRequest } from '../buildRules'
 import { IndexConfiguration } from '../../types'
+
+const indexTemplates = [...offeredTemplates, ...multiFactorTemplates]
 
 const LIBRARY_FACTORS = new Set([
   'DEBT_TO_EQUITY', 'DIVIDEND_YIELD', 'EARNINGS_GROWTH', 'FREE_FLOAT_MARKET_CAP',
@@ -36,7 +40,7 @@ const LIBRARY_ASSET_CLASSES = new Set([
 /** Builder methods that exist on the library's UniverseBuilder. */
 const UNIVERSE_METHODS = new Set([
   'asset_class', 'regions', 'countries', 'exclude_countries', 'sectors', 'exclude_sectors',
-  'industries', 'exchanges', 'tickers', 'screened', 'min_market_cap', 'max_market_cap',
+  'industries', 'exchanges', 'tickers', 'exclude_tickers', 'screened', 'min_market_cap', 'max_market_cap',
   'min_average_daily_volume', 'min_free_float', 'currency', 'esg_screening',
   'custom_filter', 'build',
 ])
@@ -221,5 +225,14 @@ describe('an index described to the AI', () => {
     expect(code).toContain('.ranking_by(Factor.MARKET_CAP)')
     expect(code).not.toContain('placeholder ranking')
     expect(code).not.toContain('No built-in Factor')
+  })
+})
+
+describe('companies left out by name', () => {
+  it('are left out by the script and by the rules sent to the server', () => {
+    const base = offeredTemplates[0].config as IndexConfiguration
+    const config = { ...base, universe: { ...base.universe, excludeTickers: ['NA9.DE'] } }
+    expect(generatePythonCode(config)).toContain('.exclude_tickers(["NA9.DE"])')
+    expect(toBuildRequest(config).exclude_tickers).toEqual(['NA9.DE'])
   })
 })

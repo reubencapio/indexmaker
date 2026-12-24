@@ -155,7 +155,7 @@ export function BacktestsPage() {
 
       {/* New Backtest Modal */}
       {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-card rounded-xl border shadow-xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto">
             <div className="p-6 border-b">
               <div className="flex items-center justify-between">

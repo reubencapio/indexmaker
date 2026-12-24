@@ -9,6 +9,9 @@ import { IndexConfiguration, COUNTRIES, SECTORS } from '../types'
  * express is emitted as an explicit comment rather than silently dropped.
  */
 
+/** Older releases cannot run these scripts, so the version is part of the command. */
+export const INSTALL_COMMAND = 'pip install "indexforge>=0.4.0"'
+
 /** Template factor ids that map onto a built-in library Factor. */
 export const FACTOR_MAP: Record<string, string> = {
   mcap: 'MARKET_CAP',
@@ -205,6 +208,9 @@ export function generatePythonCode(config: IndexConfiguration): string {
     const excluded = universe.excludeSectors.map(s => `Sector.${sectorSymbol(s)}`).join(', ')
     lines.push(`    .exclude_sectors([${excluded}])`)
   }
+  if ((universe.excludeTickers?.length ?? 0) > 0) {
+    lines.push(`    .exclude_tickers([${universe.excludeTickers!.map(pythonString).join(', ')}])`)
+  }
   if (universe.minMarketCap) {
     lines.push(`    .min_market_cap(${pythonNumber(universe.minMarketCap)})`)
   }
@@ -357,7 +363,7 @@ export function generatePythonCode(config: IndexConfiguration): string {
   lines.push('for c in constituents:')
   lines.push('    print(f"{c.ticker}: {c.name} - {c.weight:.2%}")')
 
-  return [...importLines(lines), '', ...lines].join('\n')
+  return [`# Needs Python 3.10 or newer, and: ${INSTALL_COMMAND}`, ...importLines(lines), '', ...lines].join('\n')
 }
 
 /**
@@ -432,6 +438,10 @@ export function generateYAML(config: IndexConfiguration): string {
     config.universe.excludeSectors.forEach(s => {
       yaml.push(`    - ${SECTORS.find(sec => sec.id === s)?.name || s}`)
     })
+  }
+  if ((config.universe.excludeTickers?.length ?? 0) > 0) {
+    yaml.push('  exclude_tickers:')
+    config.universe.excludeTickers!.forEach(t => yaml.push(`    - ${JSON.stringify(t)}`))
   }
   if (config.universe.minMarketCap) {
     yaml.push(`  min_market_cap: ${config.universe.minMarketCap}`)

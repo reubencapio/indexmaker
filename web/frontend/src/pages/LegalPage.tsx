@@ -1,3 +1,4 @@
+import { LEGAL_LINKS } from '@/lib/legalLinks'
 import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { LineChart } from 'lucide-react'
@@ -245,11 +246,6 @@ const DOCUMENTS = {
 
 export type LegalDocument = keyof typeof DOCUMENTS
 
-export const LEGAL_LINKS: Array<{ to: string; label: string }> = [
-  { to: '/terms', label: 'Terms' },
-  { to: '/privacy', label: 'Privacy' },
-  { to: '/refunds', label: 'Refunds' },
-]
 
 /** Terms, privacy and refund pages. Public, and linked from the footer and sign-up. */
 export function LegalPage({ document: name }: { document: LegalDocument }) {

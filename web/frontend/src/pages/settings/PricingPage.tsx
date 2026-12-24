@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PlanCards } from '@/components/billing/PlanCards'
@@ -34,18 +34,23 @@ const faqs = [
 ]
 
 export function PricingPage() {
-  const { user } = useAuth()
+  const { user, isAuthenticated } = useAuth()
+  const [searchParams] = useSearchParams()
   const plans = usePlans()
-  const subscription = useSubscription()
+  const subscription = useSubscription(isAuthenticated)
   const { startCheckout, openPortal, pending } = useBillingActions()
-  const currentTier = (subscription.data?.tier ?? user?.tier ?? 'free') as Plan['id']
+  // Undefined for a visitor, which makes the cards offer sign-up instead of checkout.
+  const currentTier = isAuthenticated
+    ? ((subscription.data?.tier ?? user?.tier ?? 'free') as Plan['id'])
+    : undefined
+  const interval = searchParams.get('interval') === 'month' ? 'month' : 'year'
 
   return (
     <div className="mx-auto max-w-5xl space-y-12">
       <div className="text-center">
         <h1 className="text-3xl font-bold">Plans and pricing</h1>
         <p className="mt-2 text-muted-foreground">
-          Start free. Upgrade when you need deeper history, exports and webhooks.
+          Start free. Upgrade for stress tests, longer history, exports and automatic updates.
         </p>
       </div>
 
@@ -79,7 +84,8 @@ export function PricingPage() {
           <PlanCards
             data={plans.data}
             currentTier={currentTier}
-            onUpgrade={startCheckout}
+            initialInterval={interval}
+            onUpgrade={isAuthenticated ? startCheckout : undefined}
             onManage={subscription.data?.has_billing_account ? openPortal : undefined}
             busy={pending !== null}
           />

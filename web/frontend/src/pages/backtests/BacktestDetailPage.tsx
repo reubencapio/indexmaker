@@ -2,7 +2,9 @@ import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, AlertTriangle } from 'lucide-react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
-import { backtestsApi } from '@/lib/api'
+import { MonthlyReturns } from '@/components/analytics/MonthlyReturns'
+import { StressTests } from '@/components/backtests/StressTests'
+import { backtestsApi, type AnalyticsStats } from '@/lib/api'
 import { formatPercent, formatCurrency, formatDate } from '@/lib/utils'
 
 export function BacktestDetailPage() {
@@ -36,6 +38,11 @@ export function BacktestDetailPage() {
       }))
     : []
 
+  const hasBenchmark = Object.keys(backtest.benchmark_values ?? {}).length > 0
+  const stats = backtest.stats as AnalyticsStats | null
+  const num = (value: number | null | undefined) => (value == null ? '–' : value.toFixed(2))
+  const pct = (value: number | null | undefined) => (value == null ? '–' : formatPercent(value))
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -55,7 +62,7 @@ export function BacktestDetailPage() {
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              Running ({Math.round(backtest.progress * 100)}%)
+              Running ({Math.round(backtest.progress)}%)
             </span>
           )}
           {backtest.status === 'completed' && (
@@ -85,6 +92,11 @@ export function BacktestDetailPage() {
           <p className={`text-2xl font-bold ${(backtest.total_return || 0) >= 0 ? 'text-green-500' : 'text-red-500'}`}>
             {backtest.total_return !== null ? formatPercent(backtest.total_return) : '-'}
           </p>
+          {backtest.total_return !== null && backtest.benchmark_return !== null && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {backtest.benchmark_ticker} returned {formatPercent(backtest.benchmark_return)}
+            </p>
+          )}
         </div>
         <div className="bg-card rounded-xl border p-4">
           <p className="text-sm text-muted-foreground">Sharpe Ratio</p>
@@ -146,12 +158,12 @@ export function BacktestDetailPage() {
                 <Tooltip
                   contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))' }}
                   labelFormatter={(value) => formatDate(value)}
-                  formatter={(value: number) => [formatCurrency(value), '']}
+                  formatter={(value: number, name: string) => [formatCurrency(value), name]}
                 />
                 <Legend />
-                <Line type="monotone" dataKey="portfolio" name="Portfolio" stroke="hsl(var(--primary))" dot={false} />
-                {backtest.benchmark_values && (
-                  <Line type="monotone" dataKey="benchmark" name="Benchmark" stroke="hsl(var(--muted-foreground))" dot={false} />
+                <Line type="monotone" dataKey="portfolio" name="Index" stroke="#2563eb" strokeWidth={2} dot={false} />
+                {hasBenchmark && (
+                  <Line type="monotone" dataKey="benchmark" name={backtest.benchmark_ticker || 'Benchmark'} stroke="#737373" dot={false} />
                 )}
               </LineChart>
             </ResponsiveContainer>
@@ -162,6 +174,41 @@ export function BacktestDetailPage() {
           )}
         </div>
       </div>
+
+      {stats && (
+        <div className="rounded-xl border bg-card p-6">
+          <h2 className="text-lg font-semibold">Risk and return</h2>
+          <dl className="mt-4 grid gap-x-10 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {(
+              [
+                ['Annualised return', pct(stats.annualized_return)],
+                ['Benchmark annualised', pct(stats.benchmark_annualized_return)],
+                ['Return above benchmark', pct(stats.excess_return)],
+                ['Beta', num(stats.beta)],
+                ['Tracking error', pct(stats.tracking_error)],
+                ['Information ratio', num(stats.information_ratio)],
+                ['Sortino ratio', num(stats.sortino_ratio)],
+                ['Worst day', pct(stats.worst_day)],
+                ['Days with a gain', pct(stats.positive_days)],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label} className="flex justify-between border-b pb-2">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="font-medium tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+
+      {backtest.monthly_returns?.length > 0 && (
+        <div className="rounded-xl border bg-card p-6">
+          <h2 className="mb-4 text-lg font-semibold">Monthly returns</h2>
+          <MonthlyReturns data={backtest.monthly_returns} />
+        </div>
+      )}
+
+      {backtest.status === 'completed' && <StressTests backtestId={backtest.id} />}
 
       {/* Details */}
       <div className="bg-card rounded-xl border p-6">

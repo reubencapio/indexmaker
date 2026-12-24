@@ -521,7 +521,7 @@ export function TeamsPage() {
 
       {/* Create Organization Modal */}
       {showCreateOrgModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 p-6">
             <h3 className="text-xl font-bold mb-4">Create Organization</h3>
             <div className="space-y-4">
@@ -580,7 +580,7 @@ export function TeamsPage() {
 
       {/* Invite Modal */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 p-6">
             <h3 className="text-xl font-bold mb-4">Invite Team Member</h3>
             <div className="space-y-4">
@@ -625,7 +625,7 @@ export function TeamsPage() {
 
       {/* Create Project Modal */}
       {showCreateProjectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 p-6">
             <h3 className="text-xl font-bold mb-4">Create Project</h3>
             <div className="space-y-4">
