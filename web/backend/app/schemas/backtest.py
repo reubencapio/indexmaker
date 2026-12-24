@@ -2,11 +2,13 @@
 Backtest schemas for API validation.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.core.config import settings
+from app.services import analytics_math
+from app.services.analytics_math import Point
 from app.services.backtest_service import SURVIVORSHIP_NOTE
 
 
@@ -227,6 +229,29 @@ class BacktestResponse(BaseModel):
         default_factory=lambda: settings.TRANSACTION_COST_BPS,
         description="Round-trip cost charged against turnover at each rebalance.",
     )
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def stats(self) -> dict[str, float | None] | None:
+        """Risk and return statistics, against the benchmark where there is one."""
+        points = self._points(self.daily_values)
+        if len(points) < 2:
+            return None
+        benchmark = self._points(self.benchmark_values)
+        # Backtests run before every day carried a benchmark value cannot be
+        # compared day by day.
+        aligned = [p.day for p in benchmark] == [p.day for p in points]
+        return analytics_math.summarize(points, benchmark if aligned else None)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def monthly_returns(self) -> list[dict[str, float | int]]:
+        return analytics_math.monthly_returns(self._points(self.daily_values))
+
+    @staticmethod
+    def _points(values: dict[str, float] | None) -> list[Point]:
+        # JSON objects come back from the database in no guaranteed order.
+        return [Point(date.fromisoformat(day), v) for day, v in sorted((values or {}).items())]
 
     class Config:
         from_attributes = True

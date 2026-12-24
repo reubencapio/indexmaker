@@ -99,6 +99,39 @@ def weights(holdings: list[Holding]) -> dict[str, float]:
     return {h.ticker: h.value / mv for h in holdings}
 
 
+def cap_weights(targets: dict[str, float], max_weight: float | None) -> dict[str, float]:
+    """
+    Limit every weight to `max_weight`, sharing the excess among the rest.
+
+    A cap below 1/n is unsatisfiable -- every name would have to sit under it and
+    still sum to one -- so the lowest cap that works is used, which is equal
+    weight. indexforge applies the same rule when it builds the index.
+    """
+    if not max_weight or not targets:
+        return targets
+    if max_weight * len(targets) < 1.0 - 1e-9:
+        return dict.fromkeys(targets, 1.0 / len(targets))
+
+    capped: set[str] = set()
+    result = dict(targets)
+    # Each pass caps at least one more name, so this ends within n passes.
+    while True:
+        over = {t for t, w in result.items() if t not in capped and w > max_weight + 1e-12}
+        if not over:
+            return result
+        capped |= over
+        free = {t: targets[t] for t in targets if t not in capped}
+        free_total = sum(free.values())
+        remaining = 1.0 - max_weight * len(capped)
+        if free_total <= 0:
+            # Only weightless names are left to take the excess: split it evenly.
+            share = remaining / len(free) if free else 0.0
+            return {t: max_weight if t in capped else share for t in targets}
+        result = {
+            t: max_weight if t in capped else free[t] / free_total * remaining for t in targets
+        }
+
+
 def shares_for_weights(
     target_weights: dict[str, float],
     prices: dict[str, float],

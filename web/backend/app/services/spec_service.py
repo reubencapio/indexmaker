@@ -13,12 +13,15 @@ two files and reproduce the index with the open-source command line tool.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
 from indexforge import BuildResult, build
+from indexforge.core.constituent import Constituent
 from indexforge.core.types import Country, Sector
 from indexforge.data.connectors.base import DataConnector, DataSourceError
+from indexforge.data.connectors.cached import CachedConnector
 from indexforge.spec import validate_spec
 from sqlalchemy.orm import Session
 
@@ -160,6 +163,14 @@ def spec_from_config(config: dict[str, Any]) -> dict[str, Any]:
         sectors = _known(config.get("sectors"), _sector, "sector")
         if sectors:
             universe["sectors"] = sectors
+        excluded = _known(config.get("exclude_sectors"), _sector, "sector")
+        if excluded:
+            universe["exclude_sectors"] = excluded
+        if config.get("max_market_cap"):
+            universe["max_market_cap"] = config["max_market_cap"]
+
+    if config.get("exclude_tickers"):
+        universe["exclude_tickers"] = [str(t) for t in config["exclude_tickers"]]
 
     selection: dict[str, Any] = {"rank_by": "MARKET_CAP"}
     if config.get("max_components"):
@@ -205,6 +216,25 @@ def source_for(user: Any) -> tuple[str, str | None]:
         return source, None
 
 
+class YahooConnector(CachedConnector):
+    """
+    Yahoo through the company store, with dividend yields as fractions.
+
+    Yahoo quotes a 3% yield as 3.0 and specs write it as 0.03, so a "3% or more"
+    rule let through anything yielding over 0.03%. Converted here, outside the
+    store, because the stored rows are in Yahoo's units. Remove this if the
+    library's Yahoo connector starts converting.
+    """
+
+    def get_constituent_data(
+        self, tickers: list[str], as_of_date: str | None = None
+    ) -> list[Constituent]:
+        return [
+            replace(c, dividend_yield=c.dividend_yield / 100) if c.dividend_yield else c
+            for c in super().get_constituent_data(tickers, as_of_date)
+        ]
+
+
 def connector_for(source: str | None, api_key: str | None = None) -> DataConnector:
     """
     The library data connector for a user's chosen data source.
@@ -212,8 +242,6 @@ def connector_for(source: str | None, api_key: str | None = None) -> DataConnect
     Sources that can search by rule are wrapped so company details come from
     the shared store instead of being fetched on every build.
     """
-    from indexforge.data.connectors.cached import CachedConnector
-
     from app.services.company_store import DatabaseCompanyStore
 
     if source == OPENBB:
@@ -241,7 +269,7 @@ def connector_for(source: str | None, api_key: str | None = None) -> DataConnect
 
     from indexforge.data.connectors.yahoo import YahooFinanceConnector
 
-    return CachedConnector(YahooFinanceConnector(), DatabaseCompanyStore())
+    return YahooConnector(YahooFinanceConnector(), DatabaseCompanyStore())
 
 
 def run_build(
@@ -288,7 +316,24 @@ def stored_snapshot(spec: dict[str, Any], result: BuildResult) -> dict[str, Any]
     return snapshot
 
 
-def apply_build(db: Session, index: Index, spec: dict[str, Any], result: BuildResult) -> int:
+def _kept_review(
+    build_info: dict[str, Any] | None, excluded: list[str] | None
+) -> dict[str, Any] | None:
+    """The previous build's reasons for the companies the spec still leaves out."""
+    review = (build_info or {}).get("theme_review")
+    if not review or not excluded:
+        return None
+    removed = {t: why for t, why in (review.get("removed") or {}).items() if t in excluded}
+    return {**review, "removed": removed} if removed else None
+
+
+def apply_build(
+    db: Session,
+    index: Index,
+    spec: dict[str, Any],
+    result: BuildResult,
+    theme_review: dict[str, Any] | None = None,
+) -> int:
     """
     Make an index match a build: its rules, its members and the evidence.
 
@@ -317,6 +362,9 @@ def apply_build(db: Session, index: Index, spec: dict[str, Any], result: BuildRe
         custom_rules.pop("theme_keywords", None)
     index.custom_rules = custom_rules
 
+    if theme_review is None:
+        theme_review = _kept_review(index.build_info, universe.get("exclude_tickers"))
+
     index.spec = spec
     index.build_info = {
         "as_of": result.as_of,
@@ -326,6 +374,11 @@ def apply_build(db: Session, index: Index, spec: dict[str, Any], result: BuildRe
         "unconverted": dict(sorted(result.unconverted.items())),
         # Countries in the rules that the data source has no exchange for.
         "unscreened": sorted(result.unscreened),
+        # Used in place of the rules' maximum weight when too few companies
+        # qualified for it to be possible.
+        "relaxed_max_weight": result.relaxed_max_weight,
+        # What the AI check of a themed index removed, and why.
+        "theme_review": theme_review,
     }
     index.build_snapshot = stored_snapshot(spec, result)
 

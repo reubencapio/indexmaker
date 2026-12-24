@@ -558,50 +558,21 @@ class IndexService:
         targets: dict[str, float],
     ) -> dict[str, float]:
         """
-        Apply weight capping rules, iteratively redistributing the excess.
+        Apply the maximum weight, redistributing the excess.
 
         A cap below 1/n is unsatisfiable -- every name would have to sit under the
-        cap and still sum to one -- so in that case the capping is skipped rather
-        than silently returning weights that breach it.
+        cap and still sum to one -- so in that case the names are weighted equally,
+        which is as close to the cap as they can get.
         """
-        if not index.max_weight or not targets:
-            return targets
-
-        max_weight = index.max_weight
-        if max_weight * len(targets) < 1.0:
+        if index.max_weight and targets and index.max_weight * len(targets) < 1.0:
             logger.warning(
                 "Index %s caps weights at %.4f, unreachable across %d constituents; "
-                "leaving weights uncapped",
+                "weighting them equally",
                 index.id,
-                max_weight,
+                index.max_weight,
                 len(targets),
             )
-            return targets
-
-        capped = dict(targets)
-        for _ in range(10):
-            excess = 0.0
-            uncapped_total = 0.0
-
-            for ticker, weight in capped.items():
-                if weight > max_weight:
-                    excess += weight - max_weight
-                    capped[ticker] = max_weight
-                else:
-                    uncapped_total += weight
-
-            if excess <= 0 or uncapped_total <= 0:
-                break
-
-            for ticker, weight in capped.items():
-                if weight < max_weight:
-                    capped[ticker] = weight + excess * (weight / uncapped_total)
-
-        total = sum(capped.values())
-        if total > 0:
-            capped = {ticker: weight / total for ticker, weight in capped.items()}
-
-        return capped
+        return index_math.cap_weights(targets, index.max_weight)
 
     async def create_snapshot(self, index: Index) -> IndexSnapshot:
         """

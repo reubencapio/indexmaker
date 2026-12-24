@@ -4,14 +4,18 @@ Backtest endpoints.
 Run and manage historical backtests for indices.
 """
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import CurrentUser, DBSession
+from app.core.plans import FEATURE_STRESS_TEST, require_feature
 from app.models.backtest import Backtest, BacktestStatus
 from app.models.index import Index
 from app.schemas.backtest import BacktestCreate, BacktestListResponse, BacktestResponse
+from app.services.stress_service import StressUnavailableError, run_stress_tests
 
 router = APIRouter()
 
@@ -176,6 +180,32 @@ async def delete_backtest(
     await db.commit()
 
 
+@router.get("/{backtest_id}/stress")
+async def get_stress_tests(
+    db: DBSession, current_user: CurrentUser, backtest_id: str
+) -> list[dict[str, Any]]:
+    """
+    How the backtested index came through past market falls (Pro).
+
+    Raises 402 on a plan without stress tests.
+    """
+    result = await db.execute(
+        select(Backtest)
+        .join(Index)
+        .where(Backtest.id == backtest_id, Index.owner_id == current_user.id)
+        .options(selectinload(Backtest.index).selectinload(Index.components))
+    )
+    backtest = result.scalar_one_or_none()
+    if not backtest:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backtest not found")
+
+    require_feature(current_user.tier, FEATURE_STRESS_TEST)
+    try:
+        return await run_stress_tests(backtest.index, backtest.benchmark_ticker or "SPY")
+    except StressUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+
+
 @router.get("/{backtest_id}/status")
 async def get_backtest_status(
     db: DBSession,
@@ -188,9 +218,9 @@ async def get_backtest_status(
     Lightweight endpoint for checking progress.
     """
     result = await db.execute(
-        select(Backtest.status, Backtest.progress, Backtest.error_message).where(
-            Backtest.id == backtest_id
-        )
+        select(Backtest.status, Backtest.progress, Backtest.error_message)
+        .join(Index)
+        .where(Backtest.id == backtest_id, Index.owner_id == current_user.id)
     )
     row = result.one_or_none()
 

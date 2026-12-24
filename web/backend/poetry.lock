@@ -2438,10 +2438,12 @@ name = "indexforge"
 version = "0.4.0"
 description = "Build rules-based financial indices from a spec file, in Python or from the command line"
 optional = false
-python-versions = ">=3.10,<3.13"
+python-versions = "<4,>=3.10"
 groups = ["main"]
-files = []
-develop = false
+files = [
+    {file = "indexforge-0.4.0-py3-none-any.whl", hash = "sha256:6b255f8ba7b0655b7afe6b803ab589fa368b3f079602ae94519289b0f1579a4b"},
+    {file = "indexforge-0.4.0.tar.gz", hash = "sha256:ca2cfadcdf4866db7f4678e9c6129b0e4b68d19c39aa6ca4054ff5ec0a003844"},
+]
 
 [package.dependencies]
 numpy = ">=1.24,<3"
@@ -2453,12 +2455,6 @@ yfinance = ">=0.2.58,<2"
 ai = ["openai (>=1.0,<3)"]
 all = ["openai (>=1.0,<3)", "openbb (>=4.5,<5)"]
 openbb = ["openbb (>=4.5,<5)"]
-
-[package.source]
-type = "git"
-url = "https://github.com/reubencapio/indexforge.git"
-reference = "v0.4.0rc3"
-resolved_reference = "0ad84795fa27df57a5b837368beebbc9a788f43e"
 
 [[package]]
 name = "iniconfig"
@@ -6189,4 +6185,4 @@ type = ["pytest-mypy"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.10,<3.13"
-content-hash = "9fadeb5e84efb555608c2891b490b4ccccd5405683f12436b4b20377bec1d2e5"
+content-hash = "a260b3e27f75abb92140ab3c5c2a469b57e3a85716df1bb8139f0351a42cc210"

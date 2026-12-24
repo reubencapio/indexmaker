@@ -15,6 +15,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSON, UUID
@@ -71,6 +72,9 @@ class Index(Base):
     """
 
     __tablename__ = "indices"
+    __table_args__ = (
+        UniqueConstraint("owner_id", "identifier", name="uq_indices_owner_identifier"),
+    )
 
     id: Mapped[str] = mapped_column(
         UUID(as_uuid=False),
@@ -94,7 +98,9 @@ class Index(Base):
 
     # Basic info
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    identifier: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    # Unique per owner, not globally: templates suggest one, so two customers
+    # starting from the same template have to be able to keep it.
+    identifier: Mapped[str] = mapped_column(String(50), index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD")
 

@@ -99,7 +99,7 @@ class TestIndexEndpoints:
         )
 
         assert response.status_code == 400
-        assert "already exists" in response.json()["detail"]
+        assert "DUPIDX" in response.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_create_index_no_auth(self, client: AsyncClient):

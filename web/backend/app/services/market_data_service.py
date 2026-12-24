@@ -8,6 +8,7 @@ Uses the indexforge library's data connectors.
 import asyncio
 import logging
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, TypeVar
 
@@ -21,6 +22,31 @@ T = TypeVar("T")
 # is therefore pushed onto a worker thread and bounded here, so a slow or
 # unreachable Yahoo endpoint can never stall the event loop indefinitely.
 YF_TIMEOUT_SECONDS = 15.0
+# Loading several histories gets longer: Yahoo is slow to answer for a ticker that
+# does not exist, and giving up loses the prices of every other ticker too.
+YF_PRICES_TIMEOUT_SECONDS = 30.0
+YF_SECONDS_PER_TICKER = 0.25
+YF_WORKERS = 8
+
+
+def _price_histories(tickers: list[str], start: str, end: str) -> dict[str, Any]:
+    """
+    Daily prices per ticker, adjusted for splits and dividends.
+
+    Not ``yf.download``: that collects results in module-level state, so two
+    requests running at once lose each other's prices.
+    """
+
+    def fetch(ticker: str) -> Any:
+        try:
+            return yf.Ticker(ticker).history(start=start, end=end, auto_adjust=True)
+        except Exception:
+            # One bad ticker must not cost the others their prices.
+            logger.warning("Could not load prices for %s", ticker, exc_info=True)
+            return None
+
+    with ThreadPoolExecutor(max_workers=YF_WORKERS) as pool:
+        return dict(zip(tickers, pool.map(fetch, tickers), strict=True))
 
 
 class MarketDataService:
@@ -39,7 +65,9 @@ class MarketDataService:
         self._cache: dict[str, dict[str, Any]] = {}
 
     @staticmethod
-    async def _run_blocking(func: Callable[..., T], *args: Any, **kwargs: Any) -> T | None:
+    async def _run_blocking(
+        func: Callable[..., T], *args: Any, timeout: float = YF_TIMEOUT_SECONDS
+    ) -> T | None:
         """
         Run a blocking yfinance call in a worker thread, bounded by a timeout.
 
@@ -48,14 +76,14 @@ class MarketDataService:
         """
         try:
             return await asyncio.wait_for(
-                asyncio.to_thread(func, *args, **kwargs),
-                timeout=YF_TIMEOUT_SECONDS,
+                asyncio.to_thread(func, *args),
+                timeout=timeout,
             )
         except asyncio.TimeoutError:
             logger.warning(
                 "Market data call %s timed out after %ss",
                 getattr(func, "__name__", func),
-                YF_TIMEOUT_SECONDS,
+                timeout,
             )
             return None
 
@@ -153,49 +181,26 @@ class MarketDataService:
             Dict mapping ticker to price history
         """
         try:
-            data = await self._run_blocking(
-                yf.download,
+            histories = await self._run_blocking(
+                _price_histories,
                 tickers,
-                start=start_date.strftime("%Y-%m-%d"),
-                end=end_date.strftime("%Y-%m-%d"),
-                group_by="ticker",
-                auto_adjust=True,
-                progress=False,
+                start_date.strftime("%Y-%m-%d"),
+                end_date.strftime("%Y-%m-%d"),
+                timeout=YF_PRICES_TIMEOUT_SECONDS + YF_SECONDS_PER_TICKER * len(tickers),
             )
-
-            if data is None or data.empty:
-                return {}
-
-            result: dict[str, list[dict[str, Any]]] = {}
-
-            if len(tickers) == 1:
-                # Single ticker - different structure
-                ticker = tickers[0]
-                result[ticker] = []
-                for date, row in data.iterrows():
-                    result[ticker].append(
-                        {
-                            "date": date.strftime("%Y-%m-%d"),
-                            "close": float(row["Close"]),
-                        }
-                    )
-            else:
-                # Multiple tickers
-                for ticker in tickers:
-                    if ticker in data.columns.get_level_values(0):
-                        ticker_data = data[ticker]
-                        result[ticker] = []
-                        for date, row in ticker_data.iterrows():
-                            if not row.isna().all():
-                                result[ticker].append(
-                                    {
-                                        "date": date.strftime("%Y-%m-%d"),
-                                        "close": float(row["Close"]),
-                                    }
-                                )
-
+            result = {}
+            for ticker, history in (histories or {}).items():
+                if history is None or history.empty:
+                    continue
+                result[ticker] = [
+                    {"date": day.strftime("%Y-%m-%d"), "close": float(close)}
+                    for day, close in history["Close"].dropna().items()
+                ]
             return result
         except Exception:
+            # Callers treat no prices as "unavailable", which hides a bug here
+            # completely unless it is logged.
+            logger.exception("Could not load prices for %s", tickers)
             return {}
 
     async def search_securities(

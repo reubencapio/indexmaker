@@ -35,6 +35,10 @@ EXEMPT_PATH_SUFFIXES = ("/payments/webhook",)
 # than ordinary reads.
 EXPENSIVE_PATH_MARKERS = ("/ai/create", "/ai/generate")
 
+# Backtests anyone can run from the landing page. Same hourly budget, counted
+# apart, so trying them out does not use up the AI builder after signing up.
+PUBLIC_BACKTEST_SUFFIX = "/demo/backtest"
+
 # The public follow form sends an email to whatever address it is given, with no
 # login in front of it. It shares the tight budget so it cannot be used to mail
 # strangers in bulk.
@@ -143,6 +147,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         ):
             if not self._expensive.allow(key, self.expensive_per_hour, 3600.0, now):
                 return self._too_many(self._expensive.retry_after(key, 3600.0, now))
+
+        if path.endswith(PUBLIC_BACKTEST_SUFFIX):
+            trial = f"{key} demo"
+            if not self._expensive.allow(trial, self.expensive_per_hour, 3600.0, now):
+                return self._too_many(self._expensive.retry_after(trial, 3600.0, now))
 
         if not self._general.allow(key, self.requests_per_minute, 60.0, now):
             return self._too_many(self._general.retry_after(key, 60.0, now))
