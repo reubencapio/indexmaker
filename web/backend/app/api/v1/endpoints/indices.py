@@ -4,20 +4,22 @@ Index management endpoints.
 CRUD operations for custom indices and their components.
 """
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import yaml
 from fastapi import APIRouter, Body, File, HTTPException, Query, Response, UploadFile, status
 from indexforge import SpecError
 from indexforge.spec import validate_spec
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import selectinload, undefer
 
 from app.api.deps import CurrentUser, DBSession, OptionalUser
 from app.core.plans import require_capacity
 from app.models.index import Index, IndexComponent, IndexStatus
+from app.models.user import User
 from app.schemas.index import (
+    IndexBuild,
     IndexComponentCreate,
     IndexComponentResponse,
     IndexCreate,
@@ -27,8 +29,21 @@ from app.schemas.index import (
 )
 from app.services import delivery_service
 from app.services.index_service import IndexService
+from app.services.spec_service import spec_from_config
 
 router = APIRouter()
+
+
+async def _require_free_identifier(db: DBSession, owner_id: str, identifier: str) -> None:
+    """Raise 400 if the owner already has an index with this identifier."""
+    taken = await db.scalar(
+        select(Index.id).where(Index.owner_id == owner_id, Index.identifier == identifier)
+    )
+    if taken:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You already have an index with the identifier {identifier}. Choose another.",
+        )
 
 
 @router.post("", response_model=IndexResponse, status_code=status.HTTP_201_CREATED)
@@ -59,12 +74,7 @@ async def create_index(
     require_capacity(current_user.tier, "max_indices", count, "indices")
 
     # Check identifier uniqueness
-    result = await db.execute(select(Index).where(Index.identifier == index_in.identifier))
-    if result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Index identifier already exists",
-        )
+    await _require_free_identifier(db, current_user.id, index_in.identifier)
 
     # Create index
     index = Index(
@@ -130,6 +140,33 @@ async def create_index(
     return index
 
 
+# The widest screens take about ten minutes; allow for a queue in front of them.
+STALLED_BUILD = timedelta(minutes=30)
+
+
+async def _fail_stalled_builds(db: DBSession, owner_id: str) -> None:
+    """
+    Stop showing a build as running once its worker must be gone.
+
+    A deployment kills builds in progress, and nothing else would ever move them
+    out of "building". If the build does finish late, it sets the index active.
+    """
+    await db.execute(
+        update(Index)
+        .where(
+            Index.owner_id == owner_id,
+            Index.status == IndexStatus.BUILDING.value,
+            Index.updated_at < datetime.now(timezone.utc) - STALLED_BUILD,
+        )
+        .values(
+            status=IndexStatus.ERROR.value,
+            error_message="The build was interrupted. Please try again.",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+
+
 @router.get("", response_model=list[IndexListResponse])
 async def list_indices(
     db: DBSession,
@@ -150,6 +187,9 @@ async def list_indices(
         status_filter: Filter by status (draft, active, etc.)
         public_only: Only return public indices
     """
+    if current_user:
+        await _fail_stalled_builds(db, current_user.id)
+
     # Subquery for component count
     count_stmt = (
         select(func.count(IndexComponent.id))
@@ -196,6 +236,9 @@ async def get_index(
 
     Returns full index details including components.
     """
+    if current_user:
+        await _fail_stalled_builds(db, current_user.id)
+
     result = await db.execute(
         select(Index).where(Index.id == index_id).options(selectinload(Index.components))
     )
@@ -645,23 +688,78 @@ async def create_index_from_spec(
     always produces the same index. No AI is involved. The build runs in the
     background; poll the index until its status leaves "building".
     """
+    try:
+        spec = validate_spec(payload)
+    except SpecError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+    return await _start_build(db, current_user, spec)
+
+
+@router.post("/build", response_model=IndexResponse, status_code=status.HTTP_201_CREATED)
+async def build_index(db: DBSession, current_user: CurrentUser, rules: IndexBuild) -> Index:
+    """
+    Create an index from the rules chosen in the index builder.
+
+    The rules become a spec, so an index made by hand is found and weighted by
+    the same engine as one described to the AI. The build runs in the background;
+    poll the index until its status leaves "building".
+    """
+    return await _start_build(db, current_user, _spec_from_rules(rules))
+
+
+@router.put("/{index_id}/build", response_model=IndexResponse)
+async def change_rules(
+    db: DBSession, current_user: CurrentUser, index_id: str, rules: IndexBuild
+) -> Index:
+    """
+    Replace an index's rules and rebuild it with them.
+
+    Only for indices that have a spec. One assembled by hand has no rules to find
+    its members with, and rebuilding it would replace the user's own selection.
+    """
+    index = await _owned_index(db, index_id, current_user.id)
+    if not index.spec:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This index was not built from rules, so it cannot be rebuilt from them.",
+        )
+    if index.status == IndexStatus.BUILDING.value:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This index is still being built. Try again when it has finished.",
+        )
+
+    spec = _spec_from_rules(rules)
+    if spec["identifier"] != index.identifier:
+        await _require_free_identifier(db, current_user.id, spec["identifier"])
+
+    index.name = spec["name"]
+    index.identifier = spec["identifier"]
+    index.description = spec.get("description")
+    index.base_date = rules.base_date
+    index.base_value = spec["base_value"]
+    index.spec = spec
+    await db.commit()
+    return await rebuild_index(db, current_user, index_id)
+
+
+def _spec_from_rules(rules: IndexBuild) -> dict[str, Any]:
+    config = rules.model_dump()
+    config["base_date"] = rules.base_date.date().isoformat()
+    try:
+        return spec_from_config(config)
+    except SpecError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+
+
+async def _start_build(db: DBSession, current_user: User, spec: dict[str, Any]) -> Index:
+    """Store a new index with its spec and start building it."""
     # Imported here: app.tasks imports endpoint modules.
     from app.tasks import build_index_from_spec_task
 
     count = await db.scalar(select(func.count(Index.id)).where(Index.owner_id == current_user.id))
     require_capacity(current_user.tier, "max_indices", count or 0, "indices")
-
-    try:
-        spec = validate_spec(payload)
-    except SpecError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
-
-    existing = await db.execute(select(Index).where(Index.identifier == spec["identifier"]))
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Index identifier already exists",
-        )
+    await _require_free_identifier(db, current_user.id, spec["identifier"])
 
     index = Index(
         owner_id=current_user.id,

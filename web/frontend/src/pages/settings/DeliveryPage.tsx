@@ -385,7 +385,7 @@ function CreateWebhookDialog({ onClose }: { onClose: () => void }) {
   })
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+    <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold">Add Webhook</h2>
@@ -430,7 +430,7 @@ function CreateWebhookDialog({ onClose }: { onClose: () => void }) {
                     }}
                     className="rounded"
                   />
-                  <span className="capitalize">{event.replace('_', ' ')}</span>
+                  <span className="capitalize">{event.replace(/_/g, ' ')}</span>
                 </label>
               ))}
             </div>
@@ -477,7 +477,7 @@ function CreateEmailDialog({ onClose }: { onClose: () => void }) {
   const addresses = recipients.split(',').map((r) => r.trim()).filter(Boolean)
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+    <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold">Schedule an email report</h2>
@@ -626,7 +626,7 @@ function CreateSFTPDialog({ onClose }: { onClose: () => void }) {
   })
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto py-8">
+    <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50 overflow-y-auto py-8">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 p-6">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold">Add SFTP Destination</h2>

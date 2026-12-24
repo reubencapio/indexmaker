@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { IndexTemplate } from '../../../types'
 import { indexTemplates } from '../../../data/templates'
@@ -19,6 +19,7 @@ const categoryLabels: Record<string, string> = {
 
 export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [hoveredTemplate, setHoveredTemplate] = useState<string | null>(null)
   const [showAIModal, setShowAIModal] = useState(false)
@@ -42,15 +43,11 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
   // AI create mutation - runs in background
   const createMutation = useMutation({
     mutationFn: aiApi.create,
+    // The index page follows the build and says so if it fails.
     onSuccess: (data) => {
-      toast.success('Index creation started!', {
-        description: `${data.name} is being built in the background. We'll notify you when it's ready.`,
-        action: {
-          label: 'View Index',
-          onClick: () => navigate(`/indices/${data.id}`),
-        },
-        duration: 5000,
-      })
+      queryClient.invalidateQueries({ queryKey: ['indices'] })
+      queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
+      navigate(`/indices/${data.id}`)
     },
     onError: (error) => {
       console.error('Failed to create index:', error)
@@ -76,18 +73,6 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
 
   const handleAICreate = () => {
     if (!aiDescription.trim()) return
-
-    // Close modal immediately and show toast
-    setShowAIModal(false)
-    setAiResult(null)
-    setAiDescription('')
-
-    toast.info('Creating index in background...', {
-      description: 'You can continue using the app. We\'ll notify you when it\'s ready.',
-      duration: 5000,
-    })
-
-    // Start creation in background
     createMutation.mutate({ description: aiDescription })
   }
 
@@ -154,11 +139,18 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
       {/* AI Creation Card - Featured */}
       {aiStatus?.available && (
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => setShowAIModal(true)}
-          className="relative cursor-pointer rounded-2xl border-2 border-dashed border-purple-300 bg-gradient-to-br from-purple-50 to-indigo-50 p-8 transition-all duration-200 hover:border-purple-500 hover:shadow-lg hover:scale-[1.01]"
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return
+            e.preventDefault()
+            setShowAIModal(true)
+          }}
+          className="relative cursor-pointer rounded-2xl border-2 border-dashed border-purple-300 bg-gradient-to-br from-purple-50 to-indigo-50 p-5 sm:p-8 transition-all duration-200 hover:border-purple-500 hover:shadow-lg hover:scale-[1.01]"
         >
-          <div className="flex items-start gap-6">
-            <div className="flex-shrink-0">
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:gap-6">
+            <div className="hidden flex-shrink-0 sm:block">
               <div className="w-16 h-16 bg-gradient-to-br from-purple-500 to-indigo-600 rounded-2xl flex items-center justify-center text-3xl shadow-lg">
                 ✨
               </div>
@@ -173,13 +165,13 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
               <p className="text-gray-600 mb-4">
                 Describe your ideal index in plain English and let AI create it for you.
                 Just say something like "Top 30 US technology companies, equal weighted" or
-                "European dividend aristocrats with ESG screening".
+                "US semiconductor companies, no more than 10% each".
               </p>
               <div className="flex items-center gap-2 text-sm text-purple-600 font-medium">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                 </svg>
-                Powered by {aiStatus.provider === 'gemini' ? 'Google Gemini' : 'OpenAI'}
+                Real constituents, chosen by your rules
               </div>
             </div>
             <div className="flex-shrink-0">
@@ -195,7 +187,7 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
       )}
 
       {/* Category Filter */}
-      <div className="flex justify-center gap-3">
+      <div className="flex flex-wrap justify-center gap-2 sm:gap-3">
         <button
           onClick={() => setSelectedCategory(null)}
           className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${selectedCategory === null
@@ -268,22 +260,9 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
         ))}
       </div>
 
-      {/* Import Option */}
-      <div className="border-t pt-8">
-        <div className="flex items-center justify-center gap-4 text-gray-500">
-          <span>Or</span>
-          <button className="flex items-center gap-2 px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-            </svg>
-            Import Configuration (JSON/YAML)
-          </button>
-        </div>
-      </div>
-
       {/* AI Modal */}
       {showAIModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
           <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full mx-4 max-h-[90vh] overflow-hidden">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-purple-600 to-indigo-600 px-6 py-4">
@@ -330,9 +309,9 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
                     <div className="flex flex-wrap gap-2">
                       {[
                         'Top 30 US large-cap tech stocks, market cap weighted',
-                        'European dividend aristocrats with ESG screening',
+                        'Large US companies yielding over 4%, equal weighted',
                         'FAANG stocks equal weighted',
-                        'Global clean energy index with 50 constituents',
+                        'US semiconductor companies, no more than 10% each',
                       ].map((example) => (
                         <button
                           key={example}
@@ -375,7 +354,7 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
                     </div>
                     <div className="bg-gray-50 rounded-lg p-4">
                       <p className="text-sm text-gray-500 mb-1">Weighting</p>
-                      <p className="font-semibold text-gray-900 capitalize">{aiResult.index.weighting_method.replace('_', ' ')}</p>
+                      <p className="font-semibold text-gray-900 capitalize">{aiResult.index.weighting_method.replace(/_/g, ' ')}</p>
                     </div>
                     <div className="bg-gray-50 rounded-lg p-4">
                       <p className="text-sm text-gray-500 mb-1">Components</p>
@@ -487,21 +466,17 @@ export function TemplateSelector({ onSelect }: TemplateSelectorProps) {
                     </button>
                     <button
                       onClick={handleAICreate}
-                      className="flex items-center gap-2 px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                      disabled={createMutation.isPending}
+                      className="flex items-center gap-2 px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                       </svg>
-                      Create & Close
+                      {createMutation.isPending ? 'Starting...' : 'Create Index'}
                     </button>
                   </>
                 )}
               </div>
-              {aiResult && (
-                <p className="text-xs text-gray-500 text-right mt-2">
-                  💡 "Create & Close" will create the index in the background. You'll be notified when it's ready.
-                </p>
-              )}
             </div>
           </div>
         </div>

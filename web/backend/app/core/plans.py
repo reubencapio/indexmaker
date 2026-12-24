@@ -26,6 +26,7 @@ FEATURE_DATA_EXPORT = "data_export"
 FEATURE_DELIVERY = "delivery"
 FEATURE_WHITE_LABEL = "white_label"
 FEATURE_AUTO_REFRESH = "auto_refresh"
+FEATURE_STRESS_TEST = "stress_test"
 
 
 @dataclass(frozen=True)
@@ -91,11 +92,13 @@ PLANS: dict[str, Plan] = {
                 FEATURE_DELIVERY,
                 FEATURE_WHITE_LABEL,
                 FEATURE_AUTO_REFRESH,
+                FEATURE_STRESS_TEST,
             }
         ),
         highlights=(
             "25 custom indices",
             "10 years of performance and risk analytics",
+            "Stress tests against 2008, Covid and the 2022 sell-off",
             "CSV export of constituents, history and trade lists",
             "Unlimited public share links and embeddable widgets",
             "Remove IndexMaker branding from embeds",
@@ -121,6 +124,7 @@ PLANS: dict[str, Plan] = {
                 FEATURE_DELIVERY,
                 FEATURE_WHITE_LABEL,
                 FEATURE_AUTO_REFRESH,
+                FEATURE_STRESS_TEST,
             }
         ),
         highlights=(
@@ -140,6 +144,7 @@ FEATURE_LABELS: dict[str, str] = {
     FEATURE_DELIVERY: "Scheduled reports and webhooks",
     FEATURE_AUTO_REFRESH: "Automatic daily recalculation",
     FEATURE_WHITE_LABEL: "Unbranded embeds",
+    FEATURE_STRESS_TEST: "Stress testing",
 }
 
 

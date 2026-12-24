@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IndexTemplate, IndexConfiguration } from '../../types'
 import { TemplateSelector } from '../../components/features/index-builder/TemplateSelector'
 import { UniverseBuilder } from '../../components/features/index-builder/UniverseBuilder'
@@ -8,11 +8,13 @@ import { SelectionBuilder } from '../../components/features/index-builder/Select
 import { WeightingBuilder } from '../../components/features/index-builder/WeightingBuilder'
 import { RebalancingBuilder } from '../../components/features/index-builder/RebalancingBuilder'
 import { CodePreview } from '../../components/features/index-builder/CodePreview'
-import { indicesApi, CreateIndexRequest, getErrorMessage, isUpgradeError } from '../../lib/api'
+import { indicesApi, getErrorMessage, isUpgradeError } from '../../lib/api'
+import { basketConfig, parseTickers } from '../../lib/basket'
+import { configProblem, countryCodes, sectorIds, toBuildRequest, unappliedRules } from '../../lib/buildRules'
 
 type Step = 'template' | 'basics' | 'universe' | 'selection' | 'weighting' | 'rebalancing' | 'review'
 
-const STEPS: { id: Step; label: string; icon: string }[] = [
+const ALL_STEPS: { id: Step; label: string; icon: string }[] = [
   { id: 'template', label: 'Template', icon: '📋' },
   { id: 'basics', label: 'Basics', icon: '📝' },
   { id: 'universe', label: 'Universe', icon: '🌍' },
@@ -26,10 +28,16 @@ export function IndexBuilderPage() {
   const { id } = useParams<{ id: string }>()
   const isEditMode = !!id
   const navigate = useNavigate()
-  const [currentStep, setCurrentStep] = useState<Step>(isEditMode ? 'basics' : 'template')
+  const queryClient = useQueryClient()
+  // Companies a visitor tested on the landing page before signing up.
+  const [searchParams] = useSearchParams()
+  const basket = isEditMode ? [] : parseTickers(searchParams.get('tickers') ?? '')
+  const [currentStep, setCurrentStep] = useState<Step>(isEditMode ? 'basics' : basket.length ? 'review' : 'template')
   const [selectedTemplate, setSelectedTemplate] = useState<IndexTemplate | null>(null)
-  const [config, setConfig] = useState<IndexConfiguration | null>(null)
-  const [showCodePanel, setShowCodePanel] = useState(true)
+  const [config, setConfig] = useState<IndexConfiguration | null>(() =>
+    basket.length ? basketConfig(basket, searchParams.get('name') ?? '') : null
+  )
+  const [showCodePanel, setShowCodePanel] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
@@ -55,12 +63,14 @@ export function IndexBuilderPage() {
         },
         universe: {
           assetClass: 'EQUITIES',
-          countries: existingIndex.countries || [],
+          countries: countryCodes(existingIndex.countries),
           excludeCountries: [],
-          sectors: existingIndex.sectors || [],
-          excludeSectors: [],
+          sectors: sectorIds(existingIndex.sectors),
+          excludeSectors: sectorIds(existingIndex.spec?.universe?.exclude_sectors),
+          tickers: existingIndex.spec?.universe?.tickers,
+          excludeTickers: existingIndex.spec?.universe?.exclude_tickers,
+          maxMarketCap: existingIndex.spec?.universe?.max_market_cap,
           minMarketCap: existingIndex.min_market_cap,
-          minAdtv: existingIndex.min_avg_volume,
         },
         selection: {
           method: 'top_n',
@@ -77,7 +87,11 @@ export function IndexBuilderPage() {
         rebalancing: {
           frequency: (existingIndex.rebalance_frequency as any) || 'quarterly',
         },
-        customRules: existingIndex.custom_rules,
+        customRules: {
+          ...existingIndex.custom_rules,
+          min_dividend_yield:
+            existingIndex.spec?.selection?.min_dividend_yield ?? existingIndex.custom_rules?.min_dividend_yield,
+        },
       }
       setConfig(loadedConfig)
       setCurrentStep('basics')
@@ -97,6 +111,12 @@ export function IndexBuilderPage() {
     if (!config) return
     setConfig({ ...config, [key]: value })
   }
+
+  // An index assembled by hand has no rules that found its members, so there is
+  // nothing for the universe and selection steps to change.
+  const rulesDriven = !isEditMode || !!existingIndex?.spec
+  const STEPS = ALL_STEPS.filter((s) => rulesDriven || !['universe', 'selection'].includes(s.id))
+  const notApplied = config && rulesDriven ? unappliedRules(config) : []
 
   const currentStepIndex = STEPS.findIndex(s => s.id === currentStep)
   const canGoBack = currentStepIndex > 0
@@ -123,50 +143,39 @@ export function IndexBuilderPage() {
   const handleSave = async () => {
     if (!config) return
 
+    const problem = rulesDriven ? configProblem(config) : null
+    if (problem) {
+      setSaveError(problem)
+      setCurrentStep('review')
+      return
+    }
+
     setIsSaving(true)
     setSaveError(null)
 
     try {
-      if (isEditMode && id) {
-        // Update existing index
-        const updatePayload = {
-          name: config.basics.name,
-          description: config.basics.description || undefined,
-          weighting_method: config.weighting.method === 'equal' ? 'equal_weight' :
-            config.weighting.method === 'market_cap' ? 'market_cap' :
-              config.weighting.method === 'free_float_market_cap' ? 'free_float_market_cap' :
-                config.weighting.method,
-          rebalance_frequency: config.rebalancing.frequency,
-          custom_rules: config.customRules,
-        }
-
-        await indicesApi.update(id, updatePayload)
-        navigate(`/indices/${id}`)
-      } else {
-        // Create new index
-        const apiPayload: CreateIndexRequest = {
-          name: config.basics.name,
-          identifier: config.basics.identifier,
-          description: config.basics.description || undefined,
-          currency: config.basics.currency,
-          base_date: config.basics.baseDate,
-          base_value: config.basics.baseValue,
-          weighting_method: config.weighting.method === 'equal' ? 'equal_weight' :
-            config.weighting.method === 'market_cap' ? 'market_cap' :
-              config.weighting.method === 'free_float_market_cap' ? 'free_float_market_cap' :
-                config.weighting.method,
-          rebalance_frequency: config.rebalancing.frequency,
-          countries: config.universe.countries.length > 0 ? config.universe.countries : undefined,
-          sectors: config.universe.sectors.length > 0 ? config.universe.sectors : undefined,
-          min_market_cap: config.universe.minMarketCap,
-          max_components: config.selection.topN || 100,
-          max_weight: config.weighting.maxWeight,
-          custom_rules: config.customRules,
-        }
-
-        const savedIndex = await indicesApi.create(apiPayload)
-        navigate(`/indices/${savedIndex.id}`)
+      const rules = toBuildRequest(config)
+      if (!isEditMode || !id) {
+        const created = await indicesApi.build(rules)
+        await queryClient.invalidateQueries({ queryKey: ['indices'] })
+        queryClient.invalidateQueries({ queryKey: ['billing', 'subscription'] })
+        navigate(`/indices/${created.id}`)
+        return
       }
+      if (rulesDriven) {
+        await indicesApi.changeRules(id, rules)
+      } else {
+        await indicesApi.update(id, {
+          name: rules.name,
+          description: rules.description,
+          weighting_method: rules.weighting_method,
+          max_weight: rules.max_weight ?? null,
+          rebalance_frequency: rules.rebalance_frequency,
+        })
+      }
+      await queryClient.invalidateQueries({ queryKey: ['index', id] })
+      queryClient.invalidateQueries({ queryKey: ['indices'] })
+      navigate(`/indices/${id}`)
     } catch (error: any) {
       // A plan limit opens the upgrade dialog; everything else is shown inline.
       setSaveError(isUpgradeError(error) ? null : getErrorMessage(error, 'Failed to save index'))
@@ -210,7 +219,7 @@ export function IndexBuilderPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
               <button
                 onClick={() => setShowCodePanel(!showCodePanel)}
                 className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors ${showCodePanel
@@ -221,7 +230,7 @@ export function IndexBuilderPage() {
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
                 </svg>
-                {showCodePanel ? 'Hide Code' : 'Show Code'}
+                <span className="sr-only sm:not-sr-only">{showCodePanel ? 'Hide Code' : 'Show Code'}</span>
               </button>
 
               {config && (
@@ -257,18 +266,20 @@ export function IndexBuilderPage() {
                 const stepIndex = index + 1
                 const isActive = step.id === currentStep
                 const isCompleted = currentStepIndex > stepIndex
-                const isClickable = stepIndex <= currentStepIndex + 1
+                const isClickable = isEditMode || stepIndex <= currentStepIndex + 1
 
                 return (
-                  <div key={step.id} className="flex items-center flex-1">
+                  <div key={step.id} className={`flex items-center ${index < STEPS.length - 2 ? 'flex-1' : ''}`}>
                     <button
                       onClick={() => isClickable && goToStep(step.id)}
+                      aria-label={step.label}
+                      aria-current={isActive ? 'step' : undefined}
                       disabled={!isClickable}
                       className={`flex items-center gap-2 ${isClickable ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'
                         }`}
                     >
                       <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center text-lg transition-colors ${isActive
+                        className={`h-8 w-8 flex-shrink-0 text-base sm:h-10 sm:w-10 sm:text-lg rounded-full flex items-center justify-center transition-colors ${isActive
                           ? 'bg-blue-600 text-white'
                           : isCompleted
                             ? 'bg-green-500 text-white'
@@ -286,7 +297,7 @@ export function IndexBuilderPage() {
                     </button>
                     {index < STEPS.length - 2 && (
                       <div
-                        className={`flex-1 h-0.5 mx-4 ${isCompleted ? 'bg-green-500' : 'bg-gray-200'
+                        className={`flex-1 h-0.5 mx-1.5 sm:mx-4 ${isCompleted ? 'bg-green-500' : 'bg-gray-200'
                           }`}
                       />
                     )}
@@ -339,10 +350,10 @@ export function IndexBuilderPage() {
                       value={config.basics.identifier}
                       onChange={(e) => updateConfig('basics', { ...config.basics, identifier: e.target.value.toUpperCase() })}
                       placeholder="e.g. MYIDX"
-                      maxLength={10}
+                      maxLength={20}
                       className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 uppercase"
                     />
-                    <p className="text-xs text-gray-500 mt-1">Unique ticker symbol (max 10 chars)</p>
+                    <p className="text-xs text-gray-500 mt-1">A short code for your index, up to 20 characters</p>
                   </div>
 
                   <div className="md:col-span-2">
@@ -414,6 +425,13 @@ export function IndexBuilderPage() {
                   config={config.universe}
                   onChange={(universe) => updateConfig('universe', universe)}
                 />
+                <ListInput
+                  label="Specific companies (optional)"
+                  hint="List tickers to use exactly these companies instead of searching the market. Separate them with commas."
+                  placeholder="e.g. AAPL, MSFT, ASML.AS"
+                  value={config.universe.tickers}
+                  onChange={(tickers) => updateConfig('universe', { ...config.universe, tickers: tickers.map((t) => t.toUpperCase()) })}
+                />
               </div>
             )}
 
@@ -428,6 +446,35 @@ export function IndexBuilderPage() {
                   config={config.selection}
                   onChange={(selection) => updateConfig('selection', selection)}
                 />
+                <div className="grid gap-6 rounded-xl bg-gray-50 p-6 md:grid-cols-2">
+                  <label className="block text-sm font-medium text-gray-700">
+                    Minimum dividend yield
+                    <span className="mt-2 flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        placeholder="Any"
+                        value={config.customRules?.min_dividend_yield ? +(config.customRules.min_dividend_yield * 100).toFixed(2) : ''}
+                        onChange={(e) =>
+                          updateConfig('customRules', {
+                            ...config.customRules,
+                            min_dividend_yield: Number(e.target.value) / 100 || null,
+                          })
+                        }
+                        className="w-28 rounded-lg border border-gray-300 px-3 py-2"
+                      />
+                      %
+                    </span>
+                  </label>
+                  <ListInput
+                    label="Theme keywords"
+                    hint="Keep only companies whose business description mentions one of these."
+                    placeholder="e.g. battery, lithium"
+                    value={config.selection.themeKeywords}
+                    onChange={(themeKeywords) => updateConfig('selection', { ...config.selection, themeKeywords })}
+                  />
+                </div>
               </div>
             )}
 
@@ -490,9 +537,15 @@ export function IndexBuilderPage() {
                   <div className="bg-white rounded-xl border p-6">
                     <h3 className="font-semibold text-gray-900 mb-4">🌍 Universe</h3>
                     <dl className="space-y-2 text-sm">
+                      {!!config.universe.tickers?.length && (
+                        <div className="flex justify-between gap-6">
+                          <dt className="text-gray-500">Companies</dt>
+                          <dd className="text-right text-gray-900">{config.universe.tickers.join(', ')}</dd>
+                        </div>
+                      )}
                       <div className="flex justify-between">
                         <dt className="text-gray-500">Countries</dt>
-                        <dd className="text-gray-900">{config.universe.countries.length || 'All'}</dd>
+                        <dd className="text-gray-900">{config.universe.tickers?.length ? 'Any' : config.universe.countries.length || 'United States'}</dd>
                       </div>
                       <div className="flex justify-between">
                         <dt className="text-gray-500">Sectors</dt>
@@ -529,6 +582,23 @@ export function IndexBuilderPage() {
                     </dl>
                   </div>
                 </div>
+
+                {notApplied.length > 0 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    <p className="font-medium">Some settings won't affect this index</p>
+                    <p className="mt-1">
+                      The online builder doesn't apply {notApplied.join(', ')}. The Python script includes the ones
+                      the library supports.
+                    </p>
+                  </div>
+                )}
+
+                {isEditMode && rulesDriven && (
+                  <p className="text-sm text-gray-600">
+                    Saving rebuilds the index with these rules and today's market data. Its members may change, and its
+                    level restarts at the base value.
+                  </p>
+                )}
 
                 {saveError && (
                   <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
@@ -605,5 +675,38 @@ export function IndexBuilderPage() {
         )}
       </div>
     </div>
+  )
+}
+
+/** A comma-separated list. Keeps what is typed, so a trailing comma survives. */
+function ListInput({
+  label,
+  hint,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string
+  hint: string
+  placeholder: string
+  value?: string[]
+  onChange: (value: string[]) => void
+}) {
+  const [text, setText] = useState((value ?? []).join(', '))
+  return (
+    <label className="block text-sm font-medium text-gray-700">
+      {label}
+      <input
+        type="text"
+        value={text}
+        placeholder={placeholder}
+        onChange={(e) => {
+          setText(e.target.value)
+          onChange([...new Set(e.target.value.split(',').map((v) => v.trim()).filter(Boolean))])
+        }}
+        className="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 font-normal"
+      />
+      <span className="mt-1 block text-xs font-normal text-gray-500">{hint}</span>
+    </label>
   )
 }

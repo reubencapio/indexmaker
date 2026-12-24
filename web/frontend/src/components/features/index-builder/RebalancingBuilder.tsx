@@ -6,8 +6,6 @@ interface RebalancingBuilderProps {
 }
 
 const FREQUENCIES = [
-  { id: 'daily', name: 'Daily', icon: '📅', description: 'Rebalance every trading day' },
-  { id: 'weekly', name: 'Weekly', icon: '📆', description: 'Rebalance once per week' },
   { id: 'monthly', name: 'Monthly', icon: '🗓️', description: 'Rebalance once per month' },
   { id: 'quarterly', name: 'Quarterly', icon: '📊', description: 'Rebalance every 3 months (Mar, Jun, Sep, Dec)' },
   { id: 'semi_annual', name: 'Semi-Annual', icon: '📈', description: 'Rebalance twice per year (Jun, Dec)' },

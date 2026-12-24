@@ -45,6 +45,8 @@ export interface UniverseConfig {
   minFreeFloat?: number
   exchanges?: string[]
   tickers?: string[]
+  /** Companies left out by name, whatever the other rules say. */
+  excludeTickers?: string[]
 }
 
 export interface SelectionConfig {

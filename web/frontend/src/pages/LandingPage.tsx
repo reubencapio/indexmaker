@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react'
 import { Link } from 'react-router-dom'
 import {
   LineChart,
@@ -8,13 +9,18 @@ import {
   Share2,
   Database,
   ArrowRight,
+  ChevronDown,
   Loader2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PlanCards } from '@/components/billing/PlanCards'
 import { usePlans } from '@/hooks/useBilling'
 import { useAuthStore } from '@/store/authStore'
-import { LEGAL_LINKS } from '@/pages/LegalPage'
+import { LEGAL_LINKS } from '@/lib/legalLinks'
+
+const LiveExample = lazy(() =>
+  import('@/components/marketing/LiveExample').then((m) => ({ default: m.LiveExample }))
+)
 
 const features = [
   {
@@ -31,9 +37,9 @@ const features = [
   },
   {
     icon: History,
-    title: 'Backtests you can trust',
+    title: 'Backtests that show their limits',
     description:
-      'Point-in-time simulation on your rebalancing schedule, with transaction costs charged on turnover, so results are not flattered.',
+      'Your weights, caps and rebalancing schedule, with trading costs charged on turnover. Every result states the biases it still has.',
   },
   {
     icon: BarChart3,
@@ -66,7 +72,34 @@ const steps = [
   },
   {
     title: 'Run it',
-    description: 'Track drift, rebalance on schedule, and share or deliver the results wherever they are needed.',
+    description: 'Track drift, preview each rebalance, and share or deliver the results wherever they are needed.',
+  },
+]
+
+const questions = [
+  {
+    q: 'What do I get for free?',
+    a: 'Three indices, the AI builder, backtests with trading costs, a year of analytics and one public page. There is no time limit and we do not ask for a card.',
+  },
+  {
+    q: 'Do I need to know how to code?',
+    a: 'No. Describe the idea, pick a template or list tickers. If you do code, every index comes with rules and data you can rerun with our open-source Python library.',
+  },
+  {
+    q: 'Where do the prices come from?',
+    a: 'Yahoo Finance by default, typically delayed 15 to 20 minutes. You can connect another provider or your own data.',
+  },
+  {
+    q: 'How far can I trust a backtest?',
+    a: 'Treat it as a test of the idea, not a forecast. It uses today\'s members on past prices, which flatters the result, and we say so next to every one.',
+  },
+  {
+    q: 'Can I cancel Pro?',
+    a: 'Yes, at any time from Settings, and you keep Pro until the end of the period you paid for. Ask within 14 days of your first payment and we will refund it.',
+  },
+  {
+    q: 'Can I buy an index I create?',
+    a: 'Not here. IndexMaker designs, tests and tracks indices. It does not hold money, place trades or give investment advice.',
   },
 ]
 
@@ -111,7 +144,7 @@ export function LandingPage() {
       </nav>
 
       {/* Hero */}
-      <section className="px-4 py-20 sm:px-6 sm:py-28">
+      <section className="px-4 pb-12 pt-16 sm:px-6 sm:pt-20">
         <div className="container mx-auto max-w-4xl text-center">
           <p className="mb-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm text-muted-foreground">
             <Sparkles className="h-3.5 w-3.5" />
@@ -136,6 +169,12 @@ export function LandingPage() {
           </div>
         </div>
       </section>
+
+      <div className="pb-20">
+        <Suspense fallback={<div className="h-[34rem]" />}>
+          <LiveExample />
+        </Suspense>
+      </div>
 
       {/* Features */}
       <section id="features" className="scroll-mt-20 bg-muted/50 px-4 py-20 sm:px-6">
@@ -181,7 +220,7 @@ export function LandingPage() {
         <div className="container mx-auto max-w-5xl">
           <h2 className="mb-3 text-center text-3xl font-bold">Simple pricing</h2>
           <p className="mx-auto mb-12 max-w-2xl text-center text-muted-foreground">
-            Build and backtest for free. Upgrade when you need deeper history, exports and webhooks.
+            Build and backtest for free. Upgrade for stress tests, longer history, exports and automatic updates.
           </p>
           {plans.data ? (
             <PlanCards data={plans.data} />
@@ -196,6 +235,24 @@ export function LandingPage() {
               </Button>
             </div>
           )}
+        </div>
+      </section>
+
+      {/* Questions */}
+      <section className="px-4 pt-20 sm:px-6">
+        <div className="container mx-auto max-w-3xl">
+          <h2 className="mb-8 text-center text-3xl font-bold">Questions</h2>
+          <div className="divide-y border-y">
+            {questions.map(({ q, a }) => (
+              <details key={q} className="group py-4">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium [&::-webkit-details-marker]:hidden">
+                  {q}
+                  <ChevronDown className="h-4 w-4 flex-shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <p className="mt-2 text-muted-foreground">{a}</p>
+              </details>
+            ))}
+          </div>
         </div>
       </section>
 

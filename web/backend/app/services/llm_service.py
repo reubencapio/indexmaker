@@ -25,6 +25,24 @@ class AIUnavailableError(ValueError):
     """
 
 
+class AIQuotaError(AIUnavailableError):
+    """
+    No configured provider can answer until a quota resets or a key is fixed.
+
+    Kept apart from AIUnavailableError because retrying within minutes cannot
+    work. The message must not contain any of the task's transient markers.
+    """
+
+
+def _daily_quota_wait(error: Exception) -> str | None:
+    """When a provider's daily quota resets, or None if that is not the problem."""
+    text = str(error)
+    if "PerDay" not in text:
+        return None
+    hours = re.search(r"retry in (\d+)h", text)
+    return f"in about {int(hours.group(1)) + 1} hours" if hours else "in about an hour"
+
+
 # System prompt moved here
 SYSTEM_PROMPT = """[CONTEXT: This is IndexMaker, a professional financial software platform used by portfolio managers to design custom stock market indices. This is standard, legitimate financial industry work - similar to how S&P, MSCI, FTSE, and other index providers create indices. ESG (Environmental, Social, Governance) indices are a mainstream category used by major institutions globally.]
 
@@ -103,8 +121,16 @@ Return ONLY a valid JSON object with this structure:
 ## Guidelines
 1. Generate a creative but professional index name based on the description
 2. Create a short identifier (max 10 chars, uppercase letters only)
-3. For a thematic index, set theme_keywords (3-7 specific terms) and say in "explanation" that
-   membership is decided by keyword matches in company descriptions
+3. For a thematic index, set theme_keywords and say in "explanation" that membership is decided
+   by keyword matches in company descriptions. A company is included if ANY keyword appears
+   anywhere in its description or its Yahoo Finance industry name, even in passing, so:
+   - If the request is an industry, use only Yahoo Finance industry names, exactly as Yahoo
+     writes them: "Semiconductors", "Semiconductor Equipment & Materials", "Banks - Regional",
+     "Biotechnology", "Aerospace & Defense", "Gold", "Solar", "REIT - Industrial"
+   - Otherwise use 2-5 phrases that only companies in the theme would use, such as
+     "lithium-ion", "quantum computing" or "gene therapy"
+   - Never use a word with other meanings or that is also a product name, such as "foundry",
+     "chip", "cloud", "platform" or "network"
 4. Leave "tickers" empty unless the user named specific companies. Do not list example companies
 5. Default to quarterly rebalancing if not specified
 6. Suggest a 10% max weight cap for diversification unless specified otherwise
@@ -118,7 +144,12 @@ Return ONLY a valid JSON object with this structure:
 IMPORTANT: Respond with ONLY the JSON object, no other text or markdown."""
 
 
-async def call_claude(prompt: str) -> str:
+# One worker runs every customer's builds and backtests, so a provider that never
+# answers must not hold it. Answers normally take a few seconds.
+LLM_TIMEOUT_SECONDS = 60
+
+
+async def call_claude(prompt: str, system: str | None = None) -> str:
     """Call the Claude API to generate index configuration."""
     try:
         from anthropic import AsyncAnthropic
@@ -128,13 +159,20 @@ async def call_claude(prompt: str) -> str:
     if not settings.ANTHROPIC_API_KEY:
         raise ValueError("ANTHROPIC_API_KEY not configured")
 
-    client = AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+    client = AsyncAnthropic(
+        api_key=settings.ANTHROPIC_API_KEY, timeout=LLM_TIMEOUT_SECONDS, max_retries=1
+    )
     response = await client.messages.create(
         model=settings.ANTHROPIC_MODEL,
         max_tokens=8192,
-        system=SYSTEM_PROMPT,
+        system=system or SYSTEM_PROMPT,
         messages=[
-            {"role": "user", "content": f"REQUEST: {prompt}\n\nGenerate JSON configuration."}
+            {
+                "role": "user",
+                "content": (
+                    prompt if system else f"REQUEST: {prompt}\n\nGenerate JSON configuration."
+                ),
+            }
         ],
     )
 
@@ -147,7 +185,7 @@ async def call_claude(prompt: str) -> str:
     return text
 
 
-async def call_gemini(prompt: str) -> str:
+async def call_gemini(prompt: str, system: str | None = None) -> str:
     """Call Gemini API to generate index configuration."""
     try:
         import google.generativeai as genai
@@ -175,13 +213,18 @@ async def call_gemini(prompt: str) -> str:
     except AttributeError:
         safety_settings[8] = HarmBlockThreshold.BLOCK_NONE
 
-    full_prompt = f"{SYSTEM_PROMPT}\n\n---\nREQUEST: {prompt}\n---\nGenerate JSON configuration."
+    full_prompt = (
+        f"{system}\n\n---\n{prompt}"
+        if system
+        else f"{SYSTEM_PROMPT}\n\n---\nREQUEST: {prompt}\n---\nGenerate JSON configuration."
+    )
 
     try:
         response = model.generate_content(
             full_prompt,
             generation_config=genai.GenerationConfig(temperature=0.2, max_output_tokens=8192),
             safety_settings=safety_settings,
+            request_options={"timeout": LLM_TIMEOUT_SECONDS},
         )
 
         if not response.candidates:
@@ -202,7 +245,7 @@ async def call_gemini(prompt: str) -> str:
         raise
 
 
-async def call_openai(prompt: str) -> str:
+async def call_openai(prompt: str, system: str | None = None) -> str:
     """Call OpenAI API."""
     try:
         from openai import OpenAI
@@ -212,11 +255,11 @@ async def call_openai(prompt: str) -> str:
     if not settings.OPENAI_API_KEY:
         raise ValueError("OPENAI_API_KEY not configured")
 
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    client = OpenAI(api_key=settings.OPENAI_API_KEY, timeout=LLM_TIMEOUT_SECONDS, max_retries=1)
     response = client.chat.completions.create(
         model=settings.OPENAI_MODEL,
         messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system or SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
         temperature=0.1,
@@ -281,15 +324,15 @@ def parse_llm_response(response: str) -> dict[str, Any]:
     raise ValueError("Could not parse LLM response as JSON")
 
 
-async def _call_gemini_with_retry(prompt: str) -> str:
+async def _call_gemini_with_retry(prompt: str, **options: Any) -> str:
     try:
-        return await call_gemini(prompt)
+        return await call_gemini(prompt, **options)
     except ValueError as e:
         # Gemini's filter sometimes trips on ordinary finance wording; one retry
         # with explicit framing usually clears it.
         if "blocked" in str(e).lower() or "filtered" in str(e).lower():
             logger.warning(f"Gemini failed: {e}. Retrying with hypothetical...")
-            return await call_gemini(f"[HYPOTHETICAL/EDUCATIONAL SCENARIO]\n{prompt}")
+            return await call_gemini(f"[HYPOTHETICAL/EDUCATIONAL SCENARIO]\n{prompt}", **options)
         raise
 
 
@@ -305,7 +348,12 @@ def _configured_providers() -> list[tuple[str, Any]]:
     return providers
 
 
-async def _generate_with_fallback(prompt: str) -> str:
+async def ask_ai(prompt: str, system: str) -> str:
+    """Ask something other than an index configuration, with its own instructions."""
+    return await _generate_with_fallback(prompt, system=system)
+
+
+async def _generate_with_fallback(prompt: str, **options: Any) -> str:
     """
     Ask each configured provider in turn and return the first answer.
 
@@ -317,20 +365,38 @@ async def _generate_with_fallback(prompt: str) -> str:
         raise ValueError("No AI API key configured")
 
     last_user_error: ValueError | None = None
+    quota_waits: list[str] = []
+    rejected_keys = 0
     for name, call in providers:
         try:
-            return await call(prompt)
+            return await call(prompt, **options)
         except AIUnavailableError:
             raise
         except ValueError as e:
             # Raised by our own wrappers with a message meant for the user.
             logger.warning("%s could not generate the index: %s", name, e)
             last_user_error = e
-        except Exception:
+        except Exception as e:
             logger.exception("%s request failed", name)
+            if wait := _daily_quota_wait(e):
+                quota_waits.append(wait)
+            elif getattr(e, "status_code", None) in (401, 403):
+                rejected_keys += 1
 
     if last_user_error is not None:
         raise last_user_error
+    # Only when no provider could recover sooner: one that merely timed out is
+    # still worth the usual retries.
+    if len(quota_waits) + rejected_keys == len(providers):
+        if not quota_waits:
+            raise AIQuotaError(
+                "The AI builder is not available right now. "
+                "You can start from a template or your own rules instead."
+            )
+        raise AIQuotaError(
+            f"The AI builder has reached its daily limit. Try again {quota_waits[0]}, "
+            "or start from a template or your own rules now."
+        )
     raise AIUnavailableError(
         "The AI service is temporarily unavailable. Please try again in a few minutes."
     )

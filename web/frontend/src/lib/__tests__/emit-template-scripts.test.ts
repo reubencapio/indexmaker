@@ -12,9 +12,12 @@
  */
 import { describe, it, expect } from 'vitest'
 import { mkdirSync, writeFileSync } from 'fs'
-import { indexTemplates } from '../../data/templates'
+import { indexTemplates as offeredTemplates } from '../../data/templates'
+import { multiFactorTemplates } from './multiFactorTemplates'
 import { generatePythonCode } from '../codegen'
 import { IndexConfiguration } from '../../types'
+
+const indexTemplates = [...offeredTemplates, ...multiFactorTemplates]
 
 const OUT_DIR = process.env.CODEGEN_OUT_DIR
 
@@ -29,7 +32,7 @@ describe('every built-in template generates a complete script', () => {
 
     // Every snippet must be a complete, self-contained program: imports, an
     // index, a universe, a weighting scheme, a schedule, and the wiring.
-    expect(code).toMatch(/^from indexforge import \(/)
+    expect(code).toMatch(/^# Needs Python.*\nfrom indexforge import \(/)
     expect(code).toContain('index = Index.create(')
     expect(code).toContain('universe = (Universe.builder()')
     expect(code).toContain('weighting = ')

@@ -178,8 +178,16 @@ export function IndexDetailPage() {
     }
 
     // Max components
-    if (index.max_components) {
+    const named = index.spec?.universe?.tickers
+    if (named?.length) {
+      criteria.push(`Members: ${named.join(', ')}`)
+    } else if (index.max_components) {
       criteria.push(`Select top ${index.max_components} securities ranked by market capitalization`)
+    }
+
+    const minYield = index.spec?.selection?.min_dividend_yield
+    if (minYield) {
+      criteria.push(`Dividend yield of at least ${+(minYield * 100).toFixed(2)}%`)
     }
 
     // Sectors
@@ -235,13 +243,13 @@ export function IndexDetailPage() {
   }
 
   const handleRunBacktest = () => {
-    // Set default dates (1 year ago to today)
+    // Five years: long enough to include both a fall and a recovery.
     const today = new Date()
-    const oneYearAgo = new Date()
-    oneYearAgo.setFullYear(today.getFullYear() - 1)
+    const start = new Date()
+    start.setFullYear(today.getFullYear() - 5)
 
     setBacktestName(`${index?.name || 'Index'} Backtest`)
-    setBacktestStartDate(oneYearAgo.toISOString().split('T')[0])
+    setBacktestStartDate(start.toISOString().split('T')[0])
     setBacktestEndDate(today.toISOString().split('T')[0])
     setShowBacktestDialog(true)
   }
@@ -276,7 +284,7 @@ export function IndexDetailPage() {
     <div className="space-y-6">
       {/* Header */}
       {showDeleteDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setShowDeleteDialog(false)}>
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setShowDeleteDialog(false)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -315,6 +323,10 @@ export function IndexDetailPage() {
           <p className="text-muted-foreground font-mono">{index.identifier}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button onClick={handleRunBacktest} disabled={!index.components?.length || index.status === 'building'}>
+            <Play className="h-4 w-4 mr-2" />
+            Run Backtest
+          </Button>
           <Link to={`/indices/${id}/analytics`}>
             <Button variant="outline" className="bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200 hover:from-emerald-100 hover:to-teal-100">
               <BarChart3 className="h-4 w-4 mr-2 text-emerald-600" />
@@ -360,8 +372,9 @@ export function IndexDetailPage() {
         <div className="bg-card rounded-xl border p-4">
           <p className="text-sm text-muted-foreground">Current Value</p>
           <p className="text-2xl font-bold">
-            {index.current_value ? formatCurrency(index.current_value) : '-'}
+            {index.components?.length ? formatCurrency(index.current_value || index.base_value) : '–'}
           </p>
+          {!index.current_value && !!index.components?.length && <p className="mt-1 text-xs text-muted-foreground">Starting level. Press Calculate to start tracking it.</p>}
         </div>
         <div className="bg-card rounded-xl border p-4">
           <p className="text-sm text-muted-foreground">Components</p>
@@ -369,7 +382,7 @@ export function IndexDetailPage() {
         </div>
         <div className="bg-card rounded-xl border p-4">
           <p className="text-sm text-muted-foreground">Weighting</p>
-          <p className="text-lg font-medium capitalize">{index.weighting_method.replace('_', ' ')}</p>
+          <p className="text-lg font-medium capitalize">{index.weighting_method.replace(/_/g, ' ')}</p>
         </div>
         <div className="bg-card rounded-xl border p-4">
           <p className="text-sm text-muted-foreground mb-2">Status</p>
@@ -670,16 +683,6 @@ export function IndexDetailPage() {
             >
               + Add Component
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleRunBacktest}
-              disabled={!index?.components?.length}
-              title={!index?.components?.length ? 'Add components first' : ''}
-            >
-              <Play className="h-4 w-4 mr-2" />
-              Run Backtest
-            </Button>
           </div>
         </div>
         {index.components?.length === 0 ? (
@@ -714,7 +717,7 @@ export function IndexDetailPage() {
 
       {/* Backtest Dialog */}
       {showBacktestDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-semibold">Run Backtest</h2>
@@ -797,7 +800,7 @@ export function IndexDetailPage() {
 
       {/* Add Component Dialog */}
       {showAddComponentDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-semibold">Add Component</h2>
@@ -861,7 +864,7 @@ export function IndexDetailPage() {
 
       {/* Selection Criteria Dialog */}
       {showCriteriaDialog && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div className="fixed inset-0 !m-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 max-h-[80vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-semibold">Edit Selection Criteria</h2>

@@ -13,7 +13,7 @@ The index engine is a separate open-source package,
 from a spec file, in Python or from the command line:
 
 ```bash
-pip install indexforge
+pip install "indexforge>=0.4.0"
 indexforge init my_index.yaml
 indexforge build my_index.yaml
 ```
@@ -47,8 +47,9 @@ npm test
 
 ### Updating the index engine
 
-Release a new tag in the indexforge repository, then change the tag on the
-`indexforge` line in `web/backend/pyproject.toml` and run `poetry lock`.
+Publish a new release of indexforge to PyPI, then change the version on the
+`indexforge` line in `web/backend/pyproject.toml` and run `poetry lock`. Check
+that `poetry.lock` shows the new version.
 
 ## License
 

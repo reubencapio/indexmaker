@@ -115,8 +115,11 @@ class TestCallClaude:
         monkeypatch.setattr(llm_service.settings, "ANTHROPIC_MODEL", "claude-test-model")
         patcher, client = self._patch_client(_claude_response(VALID_JSON))
 
-        with patcher:
+        with patcher as constructor:
             text = await llm_service.call_claude("top dividend payers")
+
+        # Without a limit, one unanswered call holds up every customer's jobs.
+        assert constructor.call_args.kwargs["timeout"] == llm_service.LLM_TIMEOUT_SECONDS
 
         assert text == VALID_JSON
         kwargs = client.messages.create.await_args.kwargs
@@ -139,3 +142,55 @@ class TestCallClaude:
 
         with patcher, pytest.raises(ValueError, match="Empty response"):
             await llm_service.call_claude("anything")
+
+
+class TestDailyQuota:
+    QUOTA = "429 Please retry in 9h40m50.1s. quotaId: GenerateRequestsPerDayPerProjectPerModel"
+
+    @pytest.mark.asyncio
+    async def test_used_up_daily_quota_is_not_retried(self, monkeypatch):
+        from app.tasks import is_transient_error
+
+        _keys(monkeypatch, gemini="k")
+        monkeypatch.setattr(
+            llm_service, "call_gemini", AsyncMock(side_effect=RuntimeError(self.QUOTA))
+        )
+
+        with pytest.raises(llm_service.AIQuotaError, match="in about 10 hours") as excinfo:
+            await llm_service.generate_index_config_from_llm("dividend payers")
+        assert not is_transient_error(str(excinfo.value))
+
+    @pytest.mark.asyncio
+    async def test_still_retried_when_another_provider_may_recover(self, monkeypatch):
+        from app.tasks import is_transient_error
+
+        _keys(monkeypatch, anthropic="k", gemini="k")
+        monkeypatch.setattr(
+            llm_service, "call_claude", AsyncMock(side_effect=RuntimeError("overloaded"))
+        )
+        monkeypatch.setattr(
+            llm_service, "call_gemini", AsyncMock(side_effect=RuntimeError(self.QUOTA))
+        )
+
+        with pytest.raises(AIUnavailableError) as excinfo:
+            await llm_service.generate_index_config_from_llm("dividend payers")
+        assert is_transient_error(str(excinfo.value))
+
+    @pytest.mark.asyncio
+    async def test_a_rejected_key_is_not_retried(self, monkeypatch):
+        from app.tasks import is_transient_error
+
+        rejected = RuntimeError("Error code: 401 - invalid x-api-key")
+        rejected.status_code = 401
+        _keys(monkeypatch, anthropic="k", gemini="k")
+        monkeypatch.setattr(llm_service, "call_claude", AsyncMock(side_effect=rejected))
+        gemini = AsyncMock(side_effect=RuntimeError(self.QUOTA))
+        monkeypatch.setattr(llm_service, "call_gemini", gemini)
+
+        with pytest.raises(llm_service.AIQuotaError, match="daily limit"):
+            await llm_service.generate_index_config_from_llm("dividend payers")
+
+        _keys(monkeypatch, anthropic="k")
+        with pytest.raises(llm_service.AIQuotaError, match="not available") as excinfo:
+            await llm_service.generate_index_config_from_llm("dividend payers")
+        assert not is_transient_error(str(excinfo.value))

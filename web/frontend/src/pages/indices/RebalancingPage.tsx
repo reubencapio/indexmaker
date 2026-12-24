@@ -395,7 +395,7 @@ export function RebalancingPage() {
 
       {/* Confirm */}
       {showConfirmDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setShowConfirmDialog(false)}>
+        <div className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setShowConfirmDialog(false)}>
           <div
             role="dialog"
             aria-modal="true"

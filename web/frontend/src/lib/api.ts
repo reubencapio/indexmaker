@@ -239,6 +239,16 @@ export const indicesApi = {
     const response = await api.post(`/indices/${id}/rebuild`)
     return response.data
   },
+  /** Build an index from the builder's rules. Returns at once, still building. */
+  build: async (rules: BuildIndexRequest) => {
+    const response = await api.post('/indices/build', rules)
+    return response.data
+  },
+  /** Replace an index's rules and rebuild it. */
+  changeRules: async (id: string, rules: BuildIndexRequest) => {
+    const response = await api.put(`/indices/${id}/build`, rules)
+    return response.data
+  },
   createFromSpec: async (spec: Record<string, unknown>) => {
     const response = await api.post('/indices/from-spec', spec)
     return response.data
@@ -262,6 +272,10 @@ export const indicesApi = {
 
 // Backtests API
 export const backtestsApi = {
+  stress: async (id: string): Promise<StressResult[]> => {
+    const response = await api.get(`/backtests/${id}/stress`)
+    return response.data
+  },
   list: async (indexId?: string) => {
     const response = await api.get('/backtests', { params: { index_id: indexId } })
     return response.data
@@ -330,7 +344,16 @@ export interface CreateIndexRequest {
   components?: Array<{ ticker: string; weight: number }>
 }
 
+export interface BuildIndexRequest extends CreateIndexRequest {
+  tickers?: string[]
+  theme_keywords?: string[]
+  exclude_sectors?: string[]
+  exclude_tickers?: string[]
+  max_market_cap?: number
+}
+
 export interface UpdateIndexRequest {
+  max_weight?: number | null
   name?: string
   description?: string
   weighting_method?: string
@@ -433,9 +456,15 @@ export const marketDataProvidersApi = {
     return response.data
   },
   test: async (sourceId: string, apiKey?: string): Promise<MarketDataSourceStatus> => {
-    const response = await api.get(`/market-data-providers/${sourceId}/test`, {
-      params: apiKey ? { api_key: apiKey } : undefined,
+    // The key goes in the request body, never the address, so it is not
+    // written to server logs or browser history.
+    const response = await api.post(`/market-data-providers/${sourceId}/test`, {
+      api_key: apiKey,
     })
+    return response.data
+  },
+  removeKey: async (sourceId: string): Promise<MarketDataSource> => {
+    const response = await api.delete(`/market-data-providers/${sourceId}/key`)
     return response.data
   },
 }
@@ -894,6 +923,10 @@ export interface MarketDataSource {
   requires_api_key: boolean
   is_available: boolean
   logo?: string
+  /** Where to get an API key, for sources that need one. */
+  key_url?: string | null
+  /** Whether a key is stored for this user. The key itself is never sent back. */
+  has_api_key?: boolean
 }
 
 export interface MarketDataSourceListResponse {
@@ -907,8 +940,39 @@ export interface MarketDataSourceStatus {
   message: string
 }
 
+export type AdminIndexOutcome = 'created' | 'failed' | 'building' | 'empty'
+
+export interface AdminIndexRow {
+  id: string
+  name: string
+  owner_email: string
+  owner_name: string | null
+  method: 'ai' | 'rules'
+  generation_prompt: string | null
+  outcome: AdminIndexOutcome
+  error: string | null
+  companies: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AdminIndexList {
+  items: AdminIndexRow[]
+  total: number
+  counts: Record<AdminIndexOutcome, number>
+}
+
 // Admin API
 export const adminApi = {
+  getIndices: async (params: {
+    outcome?: AdminIndexOutcome
+    search?: string
+    skip?: number
+    limit?: number
+  }): Promise<AdminIndexList> => {
+    const response = await api.get('/admin/indices', { params })
+    return response.data
+  },
   getStats: async () => {
     const response = await api.get('/admin/stats')
     return response.data
@@ -941,6 +1005,57 @@ export const paymentsApi = {
     const response = await api.post('/payments/verify-session', { session_id: sessionId })
     return response.data
   },
+}
+
+// Example indices anyone can look at before signing up
+export interface DemoExample {
+  id: string
+  name: string
+  rules: string
+  count: number
+}
+
+export interface DemoResult {
+  id: string
+  name: string
+  rules: string
+  benchmark: string
+  start_date: string
+  end_date: string
+  initial_value: number
+  members: Array<{ ticker: string; name: string; weight: number }>
+  series: Array<{ date: string; value: number; benchmark: number }>
+  stats: {
+    total_return: number | null
+    benchmark_total_return: number | null
+    annualized_return: number | null
+    volatility: number | null
+    max_drawdown: number | null
+  }
+  transaction_cost_bps: number
+  /** Members that began trading during the period, and when. */
+  joined_later: Record<string, string>
+  caveat: string
+}
+
+export const demoApi = {
+  backtest: async (tickers: string[]): Promise<DemoResult> =>
+    (await api.post('/demo/backtest', { tickers })).data,
+  list: async (): Promise<DemoExample[]> => (await api.get('/demo/examples')).data,
+  get: async (id: string): Promise<DemoResult> => (await api.get(`/demo/examples/${id}`)).data,
+}
+
+export interface StressResult {
+  id: string
+  name: string
+  description: string
+  start_date: string
+  end_date: string
+  covered: number
+  constituents: number
+  index_return: number | null
+  benchmark_return: number | null
+  max_drawdown: number | null
 }
 
 export type BillingInterval = 'month' | 'year'

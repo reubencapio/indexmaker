@@ -1,17 +1,30 @@
 import logging
-from datetime import date
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timezone
 from typing import Any
 
 from asgiref.sync import async_to_sync
 from indexforge import SpecError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.api.v1.endpoints.market_data_providers import get_user_connector
 from app.core.celery_app import celery_app
+from app.core.config import settings
 from app.db.session import SessionLocal
 from app.models.index import Index, IndexComponent, IndexStatus
 from app.models.user import User
+from app.services.index_math import cap_weights
 from app.services.llm_service import generate_index_config_from_llm
-from app.services.spec_service import BuildError, apply_build, run_build, spec_from_config
+from app.services.spec_service import (
+    BuildError,
+    apply_build,
+    run_build,
+    source_for,
+    spec_from_config,
+)
+from app.services.theme_review import review_theme
 
 logger = logging.getLogger(__name__)
 
@@ -190,10 +203,7 @@ async def populate_index_components(
                 weights = {t: 1.0 / len(tickers) for t in tickers}
 
             # Apply max weight cap
-            if max_weight:
-                for ticker in weights:
-                    if weights[ticker] > max_weight:
-                        weights[ticker] = max_weight
+            weights = cap_weights(weights, max_weight)
 
             # 3. Save Components to DB
             for ticker in tickers:
@@ -249,6 +259,26 @@ def populate_index_with_components_task(
     )
 
 
+def free_identifier(db: Any, index: Index, wanted: str) -> str:
+    """
+    `wanted`, or the next numbered variant the owner is not already using.
+
+    The AI tends to choose the same identifier for similar descriptions, and the
+    user never chose it, so a clash is resolved rather than reported.
+    """
+    taken = {
+        row[0]
+        for row in db.query(Index.identifier).filter(
+            Index.owner_id == index.owner_id, Index.id != index.id
+        )
+    }
+    candidate, n = wanted, 2
+    while candidate in taken:
+        candidate = f"{wanted[:46]}_{n}"
+        n += 1
+    return candidate
+
+
 async def generate_and_populate_index(
     index_id: str,
     user_id: str,
@@ -286,9 +316,14 @@ async def generate_and_populate_index(
         spec = spec_from_config(config)
 
         index.name = spec["name"]
+        spec["identifier"] = free_identifier(db, index, spec["identifier"])
         index.identifier = spec["identifier"]
         index.description = config.get("description", index.description)
-        index.base_date = date.fromisoformat(spec["base_date"])
+        # Midnight UTC, not a bare date: the database would read that as midnight in
+        # its own time zone, which can be the day before.
+        index.base_date = datetime.combine(
+            date.fromisoformat(spec["base_date"]), datetime.min.time(), tzinfo=timezone.utc
+        )
         index.custom_rules = config.get("custom_rules") or {}
         # Ensure status is building, and clear any failure from a previous attempt
         index.status = IndexStatus.BUILDING.value
@@ -296,9 +331,10 @@ async def generate_and_populate_index(
         db.commit()
 
         owner = db.query(User).filter(User.id == str(user_id)).first()
-        result = run_build(spec, owner.market_data_source if owner else None)
+        result = run_build(spec, *source_for(owner))
+        spec, result, review = await review_theme(description, spec, result)
 
-        components_added = apply_build(db, index, spec, result)
+        components_added = apply_build(db, index, spec, result, review)
         index.status = IndexStatus.ACTIVE.value
         index.error_message = None
         db.commit()
@@ -381,7 +417,7 @@ def build_index_from_spec_task(index_id: str, user_id: str) -> dict[str, Any]:
             return {"status": "failed", "error": "Index or its spec was not found"}
 
         owner = db.query(User).filter(User.id == str(user_id)).first()
-        result = run_build(index.spec, owner.market_data_source if owner else None)
+        result = run_build(index.spec, *source_for(owner))
 
         components_added = apply_build(db, index, index.spec, result)
         index.status = IndexStatus.ACTIVE.value
@@ -403,6 +439,25 @@ def build_index_from_spec_task(index_id: str, user_id: str) -> dict[str, Any]:
         db.close()
 
 
+@asynccontextmanager
+async def _task_session() -> AsyncIterator[AsyncSession]:
+    """
+    A database session that belongs to one task alone.
+
+    Each Celery task runs its coroutine on a fresh event loop. The application's
+    shared async engine pools connections, and a pooled connection is bound to
+    the loop that opened it, so using that engine in a task fails on the second
+    one with "attached to a different loop". A short-lived engine with no pool
+    avoids that.
+    """
+    engine = create_async_engine(str(settings.DATABASE_URL), poolclass=NullPool)
+    try:
+        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+            yield db
+    finally:
+        await engine.dispose()
+
+
 # =====================================
 # Backtest Tasks
 # =====================================
@@ -413,10 +468,9 @@ async def run_backtest_async(backtest_id: str) -> dict[str, Any]:
     Async logic to run a backtest.
     This runs inside the Celery worker.
     """
-    from app.db.session import async_session_maker
     from app.services.backtest_service import BacktestService
 
-    async with async_session_maker() as db:
+    async with _task_session() as db:
         service = BacktestService(db)
         await service.run_backtest(backtest_id)
         await db.commit()
@@ -448,7 +502,7 @@ def run_backtest_task(self, backtest_id: str):
             backtest = db.query(Backtest).filter(Backtest.id == backtest_id).first()
             if backtest:
                 backtest.status = BacktestStatus.FAILED.value
-                backtest.error_message = str(e)
+                backtest.error_message = "The backtest could not be completed. Please try again."
                 db.commit()
         finally:
             db.close()
@@ -471,11 +525,10 @@ async def generate_report_async(report_id: str) -> dict[str, Any]:
     from sqlalchemy import select
     from sqlalchemy.orm import selectinload
 
-    from app.db.session import async_session_maker
     from app.models.index import Index
     from app.models.report import GeneratedReport, ReportStatus
 
-    async with async_session_maker() as db:
+    async with _task_session() as db:
         # Get the report
         result = await db.execute(select(GeneratedReport).where(GeneratedReport.id == report_id))
         report = result.scalar_one_or_none()
@@ -544,7 +597,7 @@ async def generate_report_async(report_id: str) -> dict[str, Any]:
             report = result.scalar_one_or_none()
             if report:
                 report.status = ReportStatus.FAILED.value
-                report.error_message = f"{type(e).__name__}: {str(e)[:200]}"
+                report.error_message = "The report could not be generated. Please try again."
                 await db.commit()
 
             return {"status": "error", "message": str(e)}
@@ -574,7 +627,7 @@ def generate_report_task(self, report_id: str):
             report = db.query(GeneratedReport).filter(GeneratedReport.id == report_id).first()
             if report:
                 report.status = ReportStatus.FAILED.value
-                report.error_message = str(e)
+                report.error_message = "The report could not be generated. Please try again."
                 db.commit()
         finally:
             db.close()
@@ -586,37 +639,13 @@ def generate_report_task(self, report_id: str):
 # =====================================
 
 
-async def _with_task_session(work: Any) -> Any:
-    """
-    Run `work(db)` on a database session that belongs to this call alone.
-
-    Each Celery task runs its coroutine on a fresh event loop. The application's
-    shared async engine pools connections, and a pooled connection is bound to
-    the loop that opened it, so reusing that engine here fails on the second
-    task with "attached to a different loop". A short-lived engine with no pool
-    avoids that.
-    """
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-    from sqlalchemy.pool import NullPool
-
-    from app.core.config import settings
-
-    engine = create_async_engine(str(settings.DATABASE_URL), poolclass=NullPool)
-    try:
-        async with async_sessionmaker(engine, expire_on_commit=False)() as db:
-            return await work(db)
-    finally:
-        await engine.dispose()
-
-
 async def refresh_live_indices_async() -> dict[str, Any]:
     from datetime import datetime, timezone
 
     from app.services.refresh_service import refresh_stale_indices
 
-    return await _with_task_session(
-        lambda db: refresh_stale_indices(db, datetime.now(timezone.utc))
-    )
+    async with _task_session() as db:
+        return await refresh_stale_indices(db, datetime.now(timezone.utc))
 
 
 @celery_app.task(name="refresh_live_indices")
@@ -630,12 +659,24 @@ async def send_scheduled_reports_async() -> dict[str, Any]:
 
     from app.services.digest_service import send_due_subscriptions
 
-    return await _with_task_session(
-        lambda db: send_due_subscriptions(db, datetime.now(timezone.utc))
-    )
+    async with _task_session() as db:
+        return await send_due_subscriptions(db, datetime.now(timezone.utc))
 
 
 @celery_app.task(name="send_scheduled_reports")
 def send_scheduled_reports_task() -> dict[str, Any]:
     """Send every scheduled email report that has come due."""
     return async_to_sync(send_scheduled_reports_async)()
+
+
+@celery_app.task(name="fill_company_details")
+def fill_company_details_task() -> dict[str, Any]:
+    """Fetch a few company details that builds are waiting for or that have gone stale."""
+    from indexforge.data.connectors.yahoo import YahooFinanceConnector
+
+    from app.core.config import settings
+    from app.services.company_store import DatabaseCompanyStore, fill_company_details
+
+    return fill_company_details(
+        YahooFinanceConnector(), DatabaseCompanyStore(), settings.COMPANY_DETAILS_FILL_BATCH
+    )

@@ -69,6 +69,21 @@ class IndexCreate(BaseModel):
     custom_rules: dict[str, Any] | None = None
 
 
+class IndexBuild(IndexCreate):
+    """
+    Rules to build an index from.
+
+    With `tickers`, those companies are the members. Without, the market is
+    searched for companies that meet the rules.
+    """
+
+    tickers: list[str] | None = Field(default=None, max_length=500)
+    theme_keywords: list[str] | None = Field(default=None, max_length=50)
+    exclude_sectors: list[str] | None = None
+    exclude_tickers: list[str] | None = Field(default=None, max_length=500)
+    max_market_cap: float | None = Field(default=None, gt=0)
+
+
 class IndexUpdate(BaseModel):
     """Schema for updating an index."""
 

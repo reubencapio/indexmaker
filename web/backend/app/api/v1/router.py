@@ -15,6 +15,7 @@ from app.api.v1.endpoints import (
     corporate_actions,
     data_sources,
     delivery,
+    demo,
     embeds,
     index_analytics,
     indices,
@@ -41,6 +42,7 @@ api_router.include_router(data_sources.router, prefix="/data-sources", tags=["Da
 api_router.include_router(
     corporate_actions.router, prefix="/corporate-actions", tags=["Corporate Actions"]
 )
+api_router.include_router(demo.router, prefix="/demo", tags=["Public Examples"])
 api_router.include_router(delivery.router, prefix="/delivery", tags=["Data Delivery"])
 api_router.include_router(embeds.router, prefix="/embeds", tags=["Embeds & Shares"])
 api_router.include_router(reports.router, prefix="/reports", tags=["Reports & Factsheets"])

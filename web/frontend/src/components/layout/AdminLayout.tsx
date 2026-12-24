@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { useState } from 'react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 import {
@@ -7,6 +8,7 @@ import {
     Menu,
     X,
     ArrowLeft,
+    Layers,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -15,6 +17,7 @@ import { useAuth } from '@/hooks/useAuth'
 const navigation = [
     { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
     { name: 'Users', href: '/admin/users', icon: Users },
+    { name: 'Indices', href: '/admin/indices', icon: Layers },
     //   { name: 'Settings', href: '/admin/settings', icon: Settings },
 ]
 
@@ -28,7 +31,7 @@ export function AdminLayout() {
             {/* Mobile sidebar backdrop */}
             {sidebarOpen && (
                 <div
-                    className="fixed inset-0 z-40 bg-gray-900/50 lg:hidden"
+                    className="fixed inset-0 !m-0 z-40 bg-gray-900/50 lg:hidden"
                     onClick={() => setSidebarOpen(false)}
                 />
             )}
@@ -36,7 +39,7 @@ export function AdminLayout() {
             {/* Sidebar */}
             <div
                 className={cn(
-                    'fixed inset-y-0 left-0 z-50 w-64 transform bg-white dark:bg-gray-800 shadow-lg transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static lg:inset-0',
+                    'fixed inset-y-0 left-0 z-50 w-64 transform bg-white dark:bg-gray-800 shadow-lg transition-transform duration-200 ease-in-out lg:translate-x-0',
                     sidebarOpen ? 'translate-x-0' : '-translate-x-full'
                 )}
             >
@@ -106,7 +109,7 @@ export function AdminLayout() {
 
             {/* Main content */}
             <div className="flex flex-1 flex-col lg:pl-64 transition-all duration-200">
-                <header className="sticky top-0 z-10 flex h-16 items-center gap-x-4 border-b bg-white dark:bg-gray-800 px-4 shadow-sm sm:gap-x-6 sm:px-6 lg:px-8">
+                <header className="sticky top-0 z-10 flex lg:hidden h-16 items-center gap-x-4 border-b bg-white dark:bg-gray-800 px-4 shadow-sm sm:gap-x-6 sm:px-6 lg:px-8">
                     <button
                         type="button"
                         className="-m-2.5 p-2.5 text-gray-700 lg:hidden"
@@ -123,7 +126,9 @@ export function AdminLayout() {
 
                 <main className="py-10">
                     <div className="px-4 sm:px-6 lg:px-8">
-                        <Outlet />
+                        <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
                     </div>
                 </main>
             </div>

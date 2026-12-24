@@ -11,6 +11,9 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
     config.excludeCountries.length > 0 ? 'exclude' : 'include'
   )
 
+  // Kept as typed: rebuilding it from the parsed list would eat the separators.
+  const [excludeText, setExcludeText] = useState((config.excludeTickers ?? []).join(', '))
+
   const updateConfig = (updates: Partial<UniverseConfig>) => {
     onChange({ ...config, ...updates })
   }
@@ -18,7 +21,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
   const toggleCountry = (code: string) => {
     const targetList = countryMode === 'include' ? 'countries' : 'excludeCountries'
     const currentList = config[targetList]
-    
+
     if (currentList.includes(code)) {
       updateConfig({ [targetList]: currentList.filter(c => c !== code) })
     } else {
@@ -114,7 +117,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
           <button
             onClick={() => {
               const allCodes = Object.keys(COUNTRIES)
-              updateConfig({ 
+              updateConfig({
                 countries: countryMode === 'include' ? allCodes : [],
                 excludeCountries: countryMode === 'exclude' ? allCodes : []
               })
@@ -130,7 +133,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
             Clear All
           </button>
           <button
-            onClick={() => updateConfig({ 
+            onClick={() => updateConfig({
               countries: countryMode === 'include' ? ['US', 'CA'] : [],
               excludeCountries: countryMode === 'exclude' ? ['US', 'CA'] : []
             })}
@@ -139,7 +142,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
             North America
           </button>
           <button
-            onClick={() => updateConfig({ 
+            onClick={() => updateConfig({
               countries: countryMode === 'include' ? ['GB', 'DE', 'FR', 'CH', 'NL', 'SE', 'IT', 'ES'] : [],
               excludeCountries: countryMode === 'exclude' ? ['GB', 'DE', 'FR', 'CH', 'NL', 'SE', 'IT', 'ES'] : []
             })}
@@ -148,7 +151,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
             Europe
           </button>
           <button
-            onClick={() => updateConfig({ 
+            onClick={() => updateConfig({
               countries: countryMode === 'include' ? ['JP', 'AU', 'HK', 'SG'] : [],
               excludeCountries: countryMode === 'exclude' ? ['JP', 'AU', 'HK', 'SG'] : []
             })}
@@ -168,7 +171,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
                   const isSelected = countryMode === 'include'
                     ? config.countries.includes(country.code)
                     : config.excludeCountries.includes(country.code)
-                  
+
                   return (
                     <button
                       key={country.code}
@@ -303,6 +306,24 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
         </div>
       </div>
 
+      <div>
+        <label htmlFor="exclude-tickers" className="block text-sm font-medium text-gray-700 mb-2">
+          Companies to leave out
+        </label>
+        <input
+          id="exclude-tickers"
+          type="text"
+          value={excludeText}
+          onChange={(e) => {
+            setExcludeText(e.target.value)
+            const tickers = e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean)
+            updateConfig({ excludeTickers: [...new Set(tickers)] })
+          }}
+          placeholder="Tickers, e.g. NA9.DE, SAP.DE"
+          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+        />
+      </div>
+
       {/* Summary */}
       <div className="bg-blue-50 rounded-xl p-4">
         <h4 className="font-medium text-blue-900 mb-2">Universe Summary</h4>
@@ -316,7 +337,7 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
               ? config.countries.map(c => COUNTRIES[c as keyof typeof COUNTRIES]?.name).join(', ')
               : config.excludeCountries.length > 0
                 ? `All except ${config.excludeCountries.map(c => COUNTRIES[c as keyof typeof COUNTRIES]?.name).join(', ')}`
-                : 'All countries'}
+                : 'United States (default)'}
           </p>
           <p>
             <strong>Sectors:</strong>{' '}
@@ -335,6 +356,3 @@ export function UniverseBuilder({ config, onChange }: UniverseBuilderProps) {
     </div>
   )
 }
-
-
-

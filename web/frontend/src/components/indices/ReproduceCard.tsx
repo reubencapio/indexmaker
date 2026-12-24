@@ -4,6 +4,7 @@ import { Download, RefreshCw, Terminal } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { indicesApi, getErrorMessage } from '@/lib/api'
+import { INSTALL_COMMAND } from '@/lib/codegen'
 
 export interface BuildInfo {
   as_of?: string
@@ -13,6 +14,13 @@ export interface BuildInfo {
   unconverted?: Record<string, string>
   /** Countries in the rules that the data source has no exchange for. */
   unscreened?: string[]
+  /** The weight used when too few companies qualified for the rules' maximum. */
+  relaxed_max_weight?: number | null
+  /** What the AI check of a themed index removed; `failed` if it could not finish. */
+  theme_review?: {
+    failed?: boolean
+    removed: Record<string, { name: string; reason: string }>
+  } | null
 }
 
 interface ReproduceCardProps {
@@ -72,6 +80,8 @@ export function ReproduceCard({ indexId, identifier, buildInfo, screened }: Repr
   const excluded = Object.keys(buildInfo?.exclusions ?? {}).length
   const unconverted = Object.keys(buildInfo?.unconverted ?? {})
   const unscreened = buildInfo?.unscreened ?? []
+  const review = buildInfo?.theme_review
+  const removed = Object.entries(review?.removed ?? {})
 
   return (
     <section className="bg-card rounded-xl border p-6" aria-labelledby="reproduce-heading">
@@ -82,7 +92,9 @@ export function ReproduceCard({ indexId, identifier, buildInfo, screened }: Repr
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {screened
-              ? 'The rules chose the members. No one picked the companies.'
+              ? removed.length > 0
+                ? 'The rules found the companies, and an AI check left out the ones that only mention the theme.'
+                : 'The rules chose the members. No one picked the companies.'
               : 'The members come from the companies named in the rules.'}{' '}
             The same rules with the same market data always give this result.
           </p>
@@ -139,6 +151,40 @@ export function ReproduceCard({ indexId, identifier, buildInfo, screened }: Repr
         </div>
       )}
 
+      {removed.length > 0 && (
+        <div className="mt-4">
+          <h3 className="text-sm font-medium">Left out by the AI check</h3>
+          <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+            {removed.map(([ticker, { name, reason }]) => (
+              <li key={ticker}>
+                <span className="text-foreground">
+                  {name} ({ticker})
+                </span>
+                : {reason}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm text-muted-foreground">
+            They are now part of the rules. To bring one back, choose Edit and remove it from
+            “Companies to leave out”.
+          </p>
+        </div>
+      )}
+
+      {review?.failed && (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          The AI check for loosely related companies could not run, so look through the members
+          for any that only mention the theme.
+        </p>
+      )}
+
+      {buildInfo?.relaxed_max_weight != null && (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          Too few companies qualified for the maximum weight in the rules, so each one is weighted
+          equally at {(buildInfo.relaxed_max_weight * 100).toFixed(1)}%.
+        </p>
+      )}
+
       {unscreened.length > 0 && (
         <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           Not searched: {unscreened.join(', ')}. {buildInfo?.data_source ?? 'The data source'}{' '}
@@ -192,7 +238,7 @@ export function ReproduceCard({ indexId, identifier, buildInfo, screened }: Repr
           </Button>
         </div>
         <pre className="mt-3 overflow-x-auto rounded-lg bg-muted p-3 text-xs">
-          <code>{`pip install indexforge
+          <code>{`${INSTALL_COMMAND}
 indexforge build ${file}.yaml --data ${file}.data.json`}</code>
         </pre>
       </div>

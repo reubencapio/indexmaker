@@ -15,6 +15,8 @@ interface PlanCardsProps {
   /** Called when a paying user wants to change or cancel. */
   onManage?: () => void
   busy?: boolean
+  /** Billing period to start on, when it was chosen before signing up. */
+  initialInterval?: BillingInterval
 }
 
 /**
@@ -22,12 +24,12 @@ interface PlanCardsProps {
  * Names, limits, feature bullets and prices all come from the API, so this
  * never states something the backend does not enforce or Stripe does not charge.
  */
-export function PlanCards({ data, currentTier, onUpgrade, onManage, busy }: PlanCardsProps) {
+export function PlanCards({ data, currentTier, onUpgrade, onManage, busy, initialInterval = 'year' }: PlanCardsProps) {
   const pro = data.plans.find((p) => p.id === 'pro')
   const prices = pro?.prices ?? []
   const hasBoth = prices.length > 1
   const [billingInterval, setBillingInterval] = useState<BillingInterval>(
-    prices.some((p) => p.interval === 'year') ? 'year' : 'month'
+    prices.some((p) => p.interval === initialInterval) ? initialInterval : prices[0]?.interval ?? 'month'
   )
   const saving = annualSaving(prices)
   const selected = prices.find((p) => p.interval === billingInterval) ?? prices[0]
@@ -120,6 +122,7 @@ export function PlanCards({ data, currentTier, onUpgrade, onManage, busy }: Plan
                   currentTier={currentTier}
                   canBuy={!!selected && data.billing_enabled}
                   trialDays={data.trial_days}
+                  interval={billingInterval}
                   busy={busy}
                   onUpgrade={onUpgrade ? () => onUpgrade(selected?.interval ?? billingInterval) : undefined}
                   onManage={onManage}
@@ -148,12 +151,13 @@ interface PlanActionProps {
   currentTier?: Plan['id']
   canBuy: boolean
   trialDays: number
+  interval: BillingInterval
   busy?: boolean
   onUpgrade?: () => void
   onManage?: () => void
 }
 
-function PlanAction({ plan, isCurrent, currentTier, canBuy, trialDays, busy, onUpgrade, onManage }: PlanActionProps) {
+function PlanAction({ plan, isCurrent, currentTier, canBuy, trialDays, interval, busy, onUpgrade, onManage }: PlanActionProps) {
   const signedIn = currentTier !== undefined
 
   if (plan.id === 'enterprise') {
@@ -167,8 +171,8 @@ function PlanAction({ plan, isCurrent, currentTier, canBuy, trialDays, busy, onU
   if (!signedIn) {
     return (
       <Button asChild className={cn('w-full', plan.id === 'pro' && 'bg-blue-600 hover:bg-blue-700')} variant={plan.id === 'pro' ? 'default' : 'outline'}>
-        <Link to={plan.id === 'pro' ? '/register?plan=pro' : '/register'}>
-          {plan.id === 'pro' ? 'Get started' : 'Start free'}
+        <Link to={plan.id === 'pro' ? `/register?plan=pro&interval=${interval}` : '/register'}>
+          {plan.id !== 'pro' ? 'Start free' : trialDays > 0 ? `Start ${trialDays}-day free trial` : 'Get Pro'}
         </Link>
       </Button>
     )

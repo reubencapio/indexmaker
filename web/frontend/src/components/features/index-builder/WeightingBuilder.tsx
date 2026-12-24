@@ -27,20 +27,6 @@ const WEIGHTING_METHODS = [
     description: 'Weight proportional to free float adjusted market cap',
     formula: 'Weight = (MCap × FF)_i / Σ(MCap × FF)',
   },
-  {
-    id: 'factor',
-    name: 'Factor Weighted',
-    icon: '🎯',
-    description: 'Weight based on a specific factor',
-    formula: 'Weight = Factor_i / Σ Factor',
-  },
-  {
-    id: 'custom',
-    name: 'Custom Weights',
-    icon: '✏️',
-    description: 'Manually define weights for each constituent',
-    formula: 'User-defined',
-  },
 ]
 
 export function WeightingBuilder({ config, onChange }: WeightingBuilderProps) {
@@ -106,7 +92,7 @@ export function WeightingBuilder({ config, onChange }: WeightingBuilderProps) {
         <p className="text-sm text-gray-500 mb-4">
           Set limits on individual constituent weights to ensure diversification
         </p>
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -119,8 +105,8 @@ export function WeightingBuilder({ config, onChange }: WeightingBuilderProps) {
                 max="100"
                 step="0.5"
                 value={config.maxWeight ? config.maxWeight * 100 : ''}
-                onChange={(e) => updateConfig({ 
-                  maxWeight: e.target.value ? Number(e.target.value) / 100 : undefined 
+                onChange={(e) => updateConfig({
+                  maxWeight: e.target.value ? Number(e.target.value) / 100 : undefined
                 })}
                 placeholder="No limit"
                 className="w-24 px-3 py-2 border border-gray-300 rounded-lg"
@@ -158,8 +144,8 @@ export function WeightingBuilder({ config, onChange }: WeightingBuilderProps) {
                 max="100"
                 step="0.1"
                 value={config.minWeight ? config.minWeight * 100 : ''}
-                onChange={(e) => updateConfig({ 
-                  minWeight: e.target.value ? Number(e.target.value) / 100 : undefined 
+                onChange={(e) => updateConfig({
+                  minWeight: e.target.value ? Number(e.target.value) / 100 : undefined
                 })}
                 placeholder="No minimum"
                 className="w-24 px-3 py-2 border border-gray-300 rounded-lg"
@@ -201,7 +187,7 @@ export function WeightingBuilder({ config, onChange }: WeightingBuilderProps) {
               </div>
             )}
           </div>
-          
+
           <div className="flex justify-between text-sm text-gray-500">
             <span>Largest constituent</span>
             <span>Smallest constituents</span>
@@ -229,6 +215,3 @@ export function WeightingBuilder({ config, onChange }: WeightingBuilderProps) {
     </div>
   )
 }
-
-
-
